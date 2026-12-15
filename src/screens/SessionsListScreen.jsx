@@ -1,3 +1,4 @@
+import { sessionCharacters } from '../lib/characterEdition.js';
 import { useEffect, useState } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
@@ -45,10 +46,7 @@ export default function SessionsListScreen({ user, onOpenSession, onSignOut }) {
 
   const backupSession = async (s) => {
     toast2('Preparing backup…');
-    const { data, error } = await supabase
-      .from('characters')
-      .select('id, name, sheet, updated_at, profiles:player_id(handle)')
-      .eq('session_id', s.id);
+    const { data, error } = await sessionCharacters(supabase, s.id, true);
     if (error) { toast2(error.message); return; }
     const payload = {
       session: { id: s.id, name: s.name, invite_code: s.invite_code, created_at: s.created_at },

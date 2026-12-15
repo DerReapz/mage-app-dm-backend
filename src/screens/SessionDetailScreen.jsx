@@ -1,3 +1,4 @@
+import { describeCharacter, sessionCharacters } from '../lib/characterEdition.js';
 import { useEffect, useState } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
@@ -32,11 +33,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
   const load = async () => {
     setLoading(true);
     // RLS lets the DM see all characters in their sessions.
-    const { data, error } = await supabase
-      .from('characters')
-      .select('id, player_id, name, sheet, updated_at, profiles:player_id(handle)')
-      .eq('session_id', session.id)
-      .order('updated_at', { ascending: false });
+    const { data, error } = await sessionCharacters(supabase, session.id);
     if (error) toast2(error.message);
     setRows(data || []);
     setLoading(false);
@@ -103,8 +100,8 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
         )}
 
         {rows.map((r) => {
-          const s     = r.sheet || {};
-          const name  = s.identity?.name || r.name || 'Unnamed Mage';
+          const { name, supported, label } = describeCharacter(r);
+          const s = supported ? r.sheet : {};
           const trad  = s.identity?.tradition || '—';
           const arete = (s.arete || []).filter(Boolean).length;
           const dmg   = (s.health || []).filter((v) => v > 0).length;
@@ -119,6 +116,8 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
                     {r.profiles?.handle || ''}
                   </div>
                 </div>
+                <div style={{ color: G.textDim, overflowWrap: 'anywhere' }}>{label}</div>
+                {supported ? <>
                 <div style={{ fontSize: 13, color: G.textDim, marginTop: 3 }}>{trad}</div>
                 <div style={{ display: 'flex', gap: 14, marginTop: 6, flexWrap: 'wrap' }}>
                   <span style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: G.goldDim }}>
@@ -129,6 +128,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
                   </span>
                   <span style={{ fontFamily: 'Cinzel,serif', fontSize: 9, color: `${G.gold}44` }}>{ts}</span>
                 </div>
+                </> : <p style={{ color: G.muted }}>Read-only data · {ts}</p>}
               </div>
             </Card>
           );

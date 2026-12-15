@@ -1,3 +1,4 @@
+import { describeCharacter } from '../lib/characterEdition.js';
 import { useMemo } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { mergeSheet } from '../data/defaultSheet.js';
@@ -59,7 +60,18 @@ function Section({ title, children }) {
 
 export default function CharacterSheetView({ character, onBack }) {
   const G = useTheme();
-  const sheet = useMemo(() => mergeSheet(character.sheet), [character.sheet]);
+  const { supported, label, name } = describeCharacter(character);
+  const sheet = useMemo(() => supported ? mergeSheet(character.sheet) : null, [character.sheet, supported]);
+  if (!supported) return (
+    <div style={{ minHeight: '100dvh', background: G.bg, color: G.text }}>
+      <Header title={name} subtitle={label} onBack={onBack} />
+      <div style={{ padding: 16 }}>
+        <h2>Read-only data</h2>
+        <p>This dashboard cannot render the supplied profile, version or sheet structure. The original shared data is shown below.</p>
+        <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(character.sheet, null, 2)}</pre>
+      </div>
+    </div>
+  );
 
   const id = sheet.identity || {};
 
@@ -67,7 +79,7 @@ export default function CharacterSheetView({ character, onBack }) {
     <div style={{ minHeight: '100dvh', background: G.bg, paddingBottom: 40 }}>
       <Header
         title={id.name || character.name || 'Unnamed Mage'}
-        subtitle={[id.tradition, id.concept].filter(Boolean).join(' · ') || '—'}
+        subtitle={[label, id.tradition, id.concept].filter(Boolean).join(' · ') || '—'}
         onBack={onBack}
       />
 
