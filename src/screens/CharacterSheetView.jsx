@@ -1,4 +1,4 @@
-import { describeCharacter } from '../lib/characterEdition.js';
+import { describeCharacter, narrativeFields } from '../lib/characterEdition.js';
 import { useMemo } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { mergeSheet } from '../data/defaultSheet.js';
@@ -74,6 +74,7 @@ export default function CharacterSheetView({ character, onBack }) {
   );
 
   const id = sheet.identity || {};
+  const narrative = narrativeFields(sheet);
 
   return (
     <div style={{ minHeight: '100dvh', background: G.bg, paddingBottom: 40 }}>
@@ -208,15 +209,13 @@ export default function CharacterSheetView({ character, onBack }) {
           </Section>
         )}
 
-        {(sheet.notes || sheet.history || sheet.appearance) && (
+        {narrative.length > 0 && (
           <Section title="Narrative">
-            {['appearance','distFeatures','history','possessions','notes','awakening'].map((k) => (
-              sheet[k] ? (
-                <div key={k} style={{ marginBottom: 8 }}>
-                  <div style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: G.muted, textTransform: 'uppercase' }}>{k}</div>
-                  <div style={{ fontFamily: 'EB Garamond,serif', fontSize: 13, color: G.text, whiteSpace: 'pre-wrap' }}>{sheet[k]}</div>
-                </div>
-              ) : null
+            {narrative.map((k) => (
+              <div key={k} style={{ marginBottom: 8 }}>
+                <div style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: G.muted, textTransform: 'uppercase' }}>{k}</div>
+                <div style={{ fontFamily: 'EB Garamond,serif', fontSize: 13, color: G.text, whiteSpace: 'pre-wrap' }}>{sheet[k]}</div>
+              </div>
             ))}
           </Section>
         )}

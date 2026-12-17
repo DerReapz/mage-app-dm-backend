@@ -2,6 +2,12 @@ const currentProfile = 'mage-ascension-unconfirmed';
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const scalar = value => value == null || ['string', 'number', 'boolean'].includes(typeof value);
 
+const narrativeKeys = ['appearance', 'distFeatures', 'history', 'possessions', 'notes', 'awakening'];
+
+export function narrativeFields(sheet) {
+  return narrativeKeys.filter(key => sheet[key]);
+}
+
 // Check the portions the current dashboard iterates or renders as text.
 // Never use these fields to identify an edition.
 function compatible(sheet) {
@@ -10,7 +16,9 @@ function compatible(sheet) {
     if (sheet[key] != null && !object(sheet[key])) return false;
   }
   for (const key of ['health', 'willpower', 'paradox', 'arete', 'quint']) {
-    if (sheet[key] != null && (!Array.isArray(sheet[key]) || !sheet[key].every(scalar))) return false;
+    // A missing track inherits defaults; an explicit null would replace the
+    // default and crash the view's .map() or .filter().
+    if (Object.hasOwn(sheet, key) && (!Array.isArray(sheet[key]) || !sheet[key].every(scalar))) return false;
   }
   for (const key of ['physSkills', 'socSkills', 'mentSkills', 'spheres', 'backgrounds', 'merits', 'flaws', 'weapons']) {
     const rows = sheet[key];
@@ -19,7 +27,7 @@ function compatible(sheet) {
   }
   return ['name','tradition','concept','chronicle','ambition','desire','avatar','paradigm','tutor']
     .every(field => scalar(sheet.identity?.[field])) &&
-    ['appearance','distFeatures','history','possessions','notes','awakening','xpTotal','xpSpent']
+    [...narrativeKeys, 'xpTotal', 'xpSpent']
       .every(field => scalar(sheet[field]));
 }
 

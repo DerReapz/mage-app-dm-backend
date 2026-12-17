@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeCharacter, sessionCharacters } from './characterEdition.js';
+import { describeCharacter, narrativeFields, sessionCharacters } from './characterEdition.js';
 
 const row = { name: 'Test', sheet: { identity: { name: 'Ada' }, arete: [true] } };
 test('legacy sheets use the unconfirmed profile, never a named publication edition', () => {
@@ -35,4 +35,20 @@ test('session backup requests metadata, with a restricted legacy retry', async (
   code = '42501';
   assert.equal((await sessionCharacters(client, 's', true)).error.code, code);
   assert.equal(calls.length, 3);
+});
+
+test('explicit null tracks fall back to read-only data while omitted tracks retain defaults', () => {
+  assert.equal(describeCharacter({ sheet: {} }).supported, true);
+  for (const track of ['health', 'willpower', 'arete', 'quint', 'paradox']) {
+    const sheet = { [track]: null };
+    assert.equal(describeCharacter({ sheet }).supported, false);
+    assert.equal(sheet[track], null);
+  }
+});
+
+test('each narrative field can be the only visible one', () => {
+  assert.deepEqual(narrativeFields({ notes: '' }), []);
+  for (const key of ['appearance', 'distFeatures', 'history', 'possessions', 'notes', 'awakening']) {
+    assert.deepEqual(narrativeFields({ [key]: 'A story' }), [key]);
+  }
 });
