@@ -22,7 +22,7 @@ try {
 const q=async(sql,...args)=>(await db.query(sql,args)).rows;
 const one=async(...args)=>Object.values((await q(...args))[0])[0];
 const login=async id=>{await db.exec('reset role');await q("select set_config('request.jwt.claim.sub',$1,false)",id);await db.exec('set role authenticated')};
-for(const f of ['012_character_editions','013_inventory_offers','013_inventory_offers'])await db.exec(readFileSync(new URL('../migrations/'+f+'.sql', import.meta.url),'utf8'));
+for(const f of ['012_character_editions','013_inventory_offers','013_inventory_offers','014_second_edition_inventory','014_second_edition_inventory'])await db.exec(readFileSync(new URL('../migrations/'+f+'.sql', import.meta.url),'utf8'));
 const [dm,a,b,c]=Array.from({length:4},()=>crypto.randomUUID());
 for(const id of [dm,a,b,c]){await q('insert into auth.users values ($1)',id);await q("insert into profiles(id,handle) values ($1,'QA')",id)}
 const s=await one("insert into game_sessions(dm_id,name) values ($1,'Test') returning id",dm);
@@ -32,6 +32,9 @@ for(const id of [a,b]){
  await q('insert into session_members(session_id,player_id) values ($1,$2)',s,id);
  await q("insert into player_characters(player_id,char_id,name,sheet,client_updated_at,edition_id,schema_version) values ($1,'mage','Test',$2,now(),'mage-ascension-unconfirmed',1)",id,base);
  peer=await one("insert into characters(session_id,player_id,name,sheet,source_char_id,edition_id,schema_version) values ($1,$2,'Test',$3,'mage','mage-ascension-unconfirmed',1) returning id",s,id,{...base,notes:'shared'});
+}
+for (const table of ['characters','player_characters']) {
+  await q('update '+table+" set edition_id='mage-ascension-2e' where player_id=$1",b);
 }
 const send=(slot=0,raw='5 × Potion',count=3)=>one("select offer_inventory('mage',$1,'gearCarried',$2,$3,$4)",peer,slot,raw,count);
 const reply=(id,action)=>one('select resolve_inventory($1,$2)',id,action);

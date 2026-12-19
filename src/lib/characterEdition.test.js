@@ -52,3 +52,15 @@ test('each narrative field can be the only visible one', () => {
     assert.deepEqual(narrativeFields({ [key]: 'A story' }), [key]);
   }
 });
+
+test('Second Edition requires its own tracks, schema and numeric ratings',()=>{
+  const second={edition_id:'mage-ascension-2e',schema_version:1,sheet:{
+    identity:{name:'Ada',tradition:'Verbena'},arete:2,attributes:{Appearance:3},
+    abilities:{Dodge:2},spheres:{Life:2},health:Array(7).fill(0),willBoxes:Array(10).fill(1),
+  }};
+  assert.equal(describeCharacter(second).supported,true);
+  assert.equal(describeCharacter({...second,schema_version:2}).supported,false);
+  assert.equal(describeCharacter({...second,sheet:row.sheet}).supported,false);
+  second.sheet.attributes.Appearance=6;
+  assert.equal(describeCharacter(second).supported,false);
+});

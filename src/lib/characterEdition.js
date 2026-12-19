@@ -31,12 +31,21 @@ function compatible(sheet) {
       .every(field => scalar(sheet[field]));
 }
 
+function secondEdition(sheet) {
+  const valid = (v,max) => Number.isInteger(v) && v>=0 && v<=max;
+  return object(sheet) && object(sheet.identity) && typeof sheet.identity.name==='string' &&
+    typeof sheet.identity.tradition==='string' && valid(sheet.arete,10) &&
+    ['attributes','abilities','spheres'].every(k=>object(sheet[k]) && Object.values(sheet[k]).every(n=>valid(n,5))) &&
+    Array.isArray(sheet.health) && sheet.health.length===7 && sheet.health.every(n=>valid(n,2)) &&
+    Array.isArray(sheet.willBoxes) && sheet.willBoxes.length===10 && sheet.willBoxes.every(n=>valid(n,2));
+}
+
 export function describeCharacter(row) {
   const id = typeof row.edition_id === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(row.edition_id)
     ? row.edition_id : currentProfile;
   const version = Number.isSafeInteger(row.schema_version) && row.schema_version >= 1 ? row.schema_version : 1;
-  const label = id === currentProfile ? 'Mage · edition unconfirmed' : id;
-  const supported = id === currentProfile && version === 1 && compatible(row.sheet);
+  const label = id === 'mage-ascension-2e' ? 'Mage · 2nd Edition' : id === currentProfile ? 'Mage · edition unconfirmed' : id;
+  const supported = version === 1 && (id === 'mage-ascension-2e' ? secondEdition(row.sheet) : id === currentProfile && compatible(row.sheet));
   const name = (supported && row.sheet.identity?.name) || row.name || 'Unnamed Mage';
   return { id, version, name, supported, label: label + ' · schema ' + version };
 }

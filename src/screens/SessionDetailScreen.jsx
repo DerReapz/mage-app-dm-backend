@@ -103,7 +103,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
           const { name, supported, label } = describeCharacter(r);
           const s = supported ? r.sheet : {};
           const trad  = s.identity?.tradition || '—';
-          const arete = (s.arete || []).filter(Boolean).length;
+          const arete = Number.isInteger(s.arete) ? s.arete : (s.arete || []).filter(Boolean).length;
           const dmg   = (s.health || []).filter((v) => v > 0).length;
           const max   = (s.health || []).length || 15;
           const ts    = r.updated_at ? new Date(r.updated_at).toLocaleString() : '';

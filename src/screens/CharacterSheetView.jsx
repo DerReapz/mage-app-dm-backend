@@ -1,3 +1,4 @@
+import SecondEditionView from './SecondEditionView.jsx';
 import { describeCharacter, narrativeFields } from '../lib/characterEdition.js';
 import { useMemo } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
@@ -61,7 +62,9 @@ function Section({ title, children }) {
 export default function CharacterSheetView({ character, onBack }) {
   const G = useTheme();
   const { supported, label, name } = describeCharacter(character);
-  const sheet = useMemo(() => supported ? mergeSheet(character.sheet) : null, [character.sheet, supported]);
+  const second = supported && character.edition_id === 'mage-ascension-2e';
+  const sheet = useMemo(() => supported && !second ? mergeSheet(character.sheet) : null, [character.sheet, supported, second]);
+  if (second) return <SecondEditionView sheet={character.sheet} name={name} onBack={onBack}/>;
   if (!supported) return (
     <div style={{ minHeight: '100dvh', background: G.bg, color: G.text }}>
       <Header title={name} subtitle={label} onBack={onBack} />

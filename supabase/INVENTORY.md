@@ -1,8 +1,8 @@
 # Character inventory offers
 
-Apply migrations 012 and 013 in order before distributing the updated player build. For an existing database already on 012, run only `migrations/013_inventory_offers.sql` in Supabase SQL Editor. Leave the vault RLS policies enabled. No service key is needed in the player app.
+Apply migrations 012, 013 and 014 in order. If you have already applied 012 and 013, run only `migrations/014_second_edition_inventory.sql` in the Supabase SQL Editor. Migration 014 enables Second Edition trading. Leave the vault RLS policies enabled. No service key is needed in the player app.
 
-Both players sign in, join the same campaign, link their character and finish vault and campaign sync. The supported sheet is the current app profile (schema 1) with Gear and Equipment. A legacy link without a source character ID needs to be republished from the new player app.
+Both players sign in, join the same campaign, link their character and finish vault and campaign sync. Both Second Edition and the unconfirmed profile (schema 1) can send and receive Gear and Equipment, including between profiles. A legacy link without a source character ID needs to be republished from the new player app.
 
 1. On Sheet III, set a quantity beside Gear (Carried) or Equipment (Owned). Wait for the backup and linked sheet to sync.
 2. Choose Offer, the recipient and the quantity. The sender can cancel a pending offer on Sheet III. One offer per source row can be pending.
