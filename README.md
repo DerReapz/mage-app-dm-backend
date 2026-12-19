@@ -22,7 +22,7 @@ Storyteller-side companion app for the [self-attempt-maging-app](https://github.
 
 1. Create a project at https://supabase.com.
 2. SQL editor → paste [`supabase/schema.sql`](../supabase/schema.sql) → Run.
-3. Authentication → Providers → enable **Email**. For initial testing, turn **"Confirm email"** off so signups are immediate; turn it back on for production.
+3. Enable **Email** and **Confirm email**, then follow the [email verification and password recovery setup](EMAIL-SETUP.md). Use the same project as the player app.
 4. Copy the project URL and the **anon** (publishable) key.
 
 ### 2. Local dev

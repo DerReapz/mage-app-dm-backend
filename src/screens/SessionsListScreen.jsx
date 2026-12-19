@@ -1,3 +1,4 @@
+import { RecoveryAddress } from '../components/AccountForm.jsx';
 import { sessionCharacters } from '../lib/characterEdition.js';
 import { useEffect, useState } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
@@ -100,7 +101,8 @@ export default function SessionsListScreen({ user, onOpenSession, onSignOut }) {
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut({ scope: 'local' });
+    if (error) { toast2('Sign out failed. Please retry.'); return; }
     onSignOut();
   };
 
@@ -119,6 +121,7 @@ export default function SessionsListScreen({ user, onOpenSession, onSignOut }) {
       />
 
       <div style={{ padding: '14px 16px 0' }}>
+        <RecoveryAddress user={user} />
         <Card>
           <Label>New chronicle</Label>
           <div style={{ display: 'flex', gap: 8 }}>
