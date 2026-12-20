@@ -3,11 +3,13 @@ import { useEffect, useState } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
 import { Card, Header, Toast } from '../components/SharedUI.jsx';
+import RewardsPanel from '../components/RewardsPanel.jsx';
 import StoryLogPanel from '../components/StoryLogPanel.jsx';
 import BattlemapPanel from '../components/BattlemapPanel.jsx';
 
 const TABS = [
   { id: 'chars',     label: 'Characters', icon: '⬟' },
+  { id: 'rewards', label: 'Rewards', icon: '✦' },
   { id: 'chronicle', label: 'Chronicle',  icon: '✒' },
   { id: 'map',       label: 'Map',        icon: '⬢' },
 ];
@@ -74,14 +76,14 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
               onClick={() => selectTab(t.id)}
               style={{
                 flex: 1, background: 'transparent', border: 'none', cursor: 'pointer',
-                padding: '10px 12px',
+                padding: '10px 2px', flexDirection: 'column', minWidth: 0,
                 display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
                 borderBottom: `2px solid ${on ? G.gold : 'transparent'}`,
               }}
             >
               <span style={{ fontSize: 14, color: on ? G.gold : G.goldDim, lineHeight: 1 }}>{t.icon}</span>
               <span style={{
-                fontFamily: 'Cinzel,serif', fontSize: 11, letterSpacing: '.18em',
+                fontFamily: 'Cinzel,serif', fontSize: 10, letterSpacing: '.04em',
                 color: on ? G.gold : G.muted, textTransform: 'uppercase',
               }}>{t.label}</span>
             </button>
@@ -143,6 +145,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
         <BattlemapPanel sessionId={session.id} />
       </div>
 
+      {tab === 'rewards' && <RewardsPanel key={session.id} session={session} rows={rows} loading={loading} refresh={load}/>}
       <Toast msg={toast} />
     </div>
   );

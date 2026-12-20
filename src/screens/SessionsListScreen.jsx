@@ -23,7 +23,7 @@ export default function SessionsListScreen({ user, onOpenSession, onSignOut }) {
     // because of RLS, which previously presented as "Delete doesn't work".
     const { data, error } = await supabase
       .from('game_sessions')
-      .select('id, name, invite_code, created_at, deletion_locked')
+      .select('id, dm_id, name, invite_code, created_at, deletion_locked')
       .eq('dm_id', user.id)
       .order('created_at', { ascending: false });
     if (error) toast2(error.message);
