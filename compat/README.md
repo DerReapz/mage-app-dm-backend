@@ -1,0 +1,1 @@
+Legacy compatibility patch for the main source snapshot 294549f. Use a separate clean checkout of that revision. Check with git apply --check /path/to/legacy-dm.patch before applying. Do not apply to gpt-fork. This patch does not update installed clients. Test the rebuilt client against isolated staging before release. Migrations 015 and 016 restrict legacy writes.
