@@ -1,57 +1,88 @@
 name: Build Android APK
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/gpt-fork'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VITE_SUPABASE_URL: https://ivyhhqtonrakxuttmhed.supabase.co
+      STAGING_ID: com.magesheet.dmdashboard.staging
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-
+          node-version: 24
+          cache: npm
       - uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+      - run: node --test src/lib/*.test.js
 
-      - name: Install deps
-        run: npm install
-
-      - name: Build web bundle
+      - name: Validate mage-staging and build the DM dashboard
         env:
-          VITE_SUPABASE_URL:       ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY:  ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-        run: npm run build
-
-      - name: Add Android platform if missing
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.MAGE_STAGING_PUBLISHABLE_KEY }}
         run: |
-          if [ ! -d android ]; then
-            npx cap add android
-          fi
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const { VITE_SUPABASE_URL: url, VITE_SUPABASE_ANON_KEY: apikey, STAGING_ID } = process.env;
+          if (url !== 'https://ivyhhqtonrakxuttmhed.supabase.co' || !/^sb_publishable_[\w-]+$/.test(apikey))
+            throw Error('Expected the mage-staging URL and publishable key');
+          const res = await fetch(url + '/auth/v1/settings', {
+            headers: { apikey }, redirect: 'error', signal: AbortSignal.timeout(20000)
+          });
+          if (!res.ok) throw Error('Staging Auth rejected the request: ' + res.status);
+          const auth = await res.json();
+          if (!auth.external?.email || auth.mailer_autoconfirm !== false)
+            throw Error('Check staging email confirmation settings');
+          const file = 'capacitor.config.json';
+          const config = JSON.parse(fs.readFileSync(file));
+          config.appId = STAGING_ID;
+          config.appName = 'Mage DM Staging';
+          fs.writeFileSync(file, JSON.stringify(config, null, 2));
+          JS
+          npm run build
 
-      - name: Capacitor sync
-        run: npx cap sync android
-
-      - name: Patch Java target to 17
+      - name: Generate isolated Android project using locked Capacitor
         run: |
-          if [ -f android/app/build.gradle ]; then
-            sed -i 's/JavaVersion\.VERSION_21/JavaVersion.VERSION_17/g' android/app/build.gradle || true
-          fi
-
+          npm run cap:add:android
+          npm run cap:sync
+          chmod +x android/gradlew
       - name: Build debug APK
         working-directory: android
-        run: |
-          chmod +x ./gradlew
-          ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleDebug --no-daemon
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+      - name: Verify APK signature, package and bundled staging configuration
+        env:
+          STAGING_KEY: ${{ secrets.MAGE_STAGING_PUBLISHABLE_KEY }}
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='$STAGING_ID'" "$RUNNER_TEMP/badging.txt"
+          grep -F "application-label:'Mage DM Staging'" "$RUNNER_TEMP/badging.txt"
+          unzip -p "$apk" 'assets/public/assets/*.js' > "$RUNNER_TEMP/bundle.js"
+          node <<'JS'
+          const js = require('fs').readFileSync(process.env.RUNNER_TEMP + '/bundle.js', 'utf8');
+          const hosts = new Set(js.match(/https:\/\/[a-z0-9-]+\.supabase\.co\b/g));
+          if (hosts.size !== 1 || !hosts.has(process.env.VITE_SUPABASE_URL) ||
+              !js.includes(process.env.STAGING_KEY) || js.includes('idobbgtazfokwojgawmj'))
+            throw Error('Unexpected APK backend configuration');
+          JS
+          cp "$apk" Mage-DM-Staging.apk
+          sha256sum Mage-DM-Staging.apk
+      - uses: actions/upload-artifact@v4
         with:
-          name: mage-dm-dashboard-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: mage-dm-staging-debug
+          path: Mage-DM-Staging.apk
+          if-no-files-found: error
+          retention-days: 30
