@@ -4,6 +4,7 @@ import PairedVersion from '../components/PairedVersion.jsx';
 import { sessionCharacters } from '../lib/characterEdition.js';
 import { useEffect, useState } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
+import { lootMissing } from '../lib/loot.js';
 import { supabase } from '../lib/supabase.js';
 import { Card, ConfirmModal, GoldButton, Header, Label, Toast } from '../components/SharedUI.jsx';
 
@@ -51,9 +52,13 @@ export default function SessionsListScreen({ user, updates, onOpenSession, onSig
     toast2('Preparing backup…');
     const { data, error } = await sessionCharacters(supabase, s.id, true);
     if (error) { toast2(error.message); return; }
+    // Missing until database update 018; the characters matter more.
+    const library = await supabase.from('reward_library').select('kind,item,quantity,note,details,starred').eq('session_id', s.id).order('created_at');
+    if (library.error && !lootMissing(library.error)) { toast2(library.error.message); return; }
     const payload = {
       session: { id: s.id, name: s.name, invite_code: s.invite_code, created_at: s.created_at },
       characters: data,
+      reward_library: library.data || [],
       exported_at: new Date().toISOString(),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
