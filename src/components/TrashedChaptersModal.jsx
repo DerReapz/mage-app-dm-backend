@@ -76,7 +76,7 @@ export default function TrashedChaptersModal({ sessionId, onClose, onMsg }) {
               Deleted chapters stay here until permanently purged.
             </div>
           </div>
-          <button onClick={onClose} style={{
+          <button data-back onClick={onClose} style={{
             fontFamily: 'Cinzel,serif', fontSize: 16, lineHeight: 1, color: G.goldDim,
             border: `1px solid ${G.gold}44`, borderRadius: 3, background: 'transparent',
             padding: '4px 10px', cursor: 'pointer', flexShrink: 0,
@@ -159,7 +159,7 @@ export default function TrashedChaptersModal({ sessionId, onClose, onMsg }) {
               </div>
             </div>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 18 }}>
-              <button onClick={() => setConfirmPurge(null)} style={{
+              <button data-back onClick={() => setConfirmPurge(null)} style={{
                 fontFamily: 'Cinzel,serif', fontSize: 10, letterSpacing: '.12em',
                 border: `1px solid ${G.border}`, borderRadius: 3, background: 'transparent',
                 color: G.muted, padding: '8px 14px', cursor: 'pointer',

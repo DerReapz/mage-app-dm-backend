@@ -4,6 +4,7 @@ import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
 import { Card, Header, Toast } from '../components/SharedUI.jsx';
 import RewardsPanel from '../components/RewardsPanel.jsx';
+import { useTabs } from '../lib/backButton.js';
 import StoryLogPanel from '../components/StoryLogPanel.jsx';
 import BattlemapPanel from '../components/BattlemapPanel.jsx';
 
@@ -21,7 +22,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
   const [rows,    setRows]    = useState([]);
   const [loading, setLoading] = useState(true);
   const [toast,   setToast]   = useState('');
-  const [tab,     setTab]     = useState(
+  const [tab, setTab, previousTab] = useTabs(
     () => localStorage.getItem(LAST_TAB_PREFIX + session.id) || 'chars',
   );
 
@@ -80,6 +81,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
             <button
               key={t.id}
               onClick={() => selectTab(t.id)}
+              data-back={t.id === previousTab ? 'tab' : undefined}
               style={{
                 flex: 1, background: 'transparent', border: 'none', cursor: 'pointer',
                 padding: '10px 2px', flexDirection: 'column', minWidth: 0,
