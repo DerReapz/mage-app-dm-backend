@@ -1,4 +1,5 @@
 import { RecoveryAddress } from '../components/AccountForm.jsx';
+import PairedVersion from '../components/PairedVersion.jsx';
 import { sessionCharacters } from '../lib/characterEdition.js';
 import { useEffect, useState } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
@@ -194,6 +195,10 @@ export default function SessionsListScreen({ user, onOpenSession, onSignOut }) {
             </div>
           </Card>
         ))}
+      </div>
+
+      <div style={{ marginTop: 24, textAlign: 'center' }}>
+        <PairedVersion app="Mage DM" partner="Mage Player" />
       </div>
 
       <ConfirmModal

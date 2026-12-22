@@ -1,4 +1,5 @@
 import { useTheme } from '../context/ThemeContext.jsx';
+import PairedVersion from '../components/PairedVersion.jsx';
 import AccountForm from '../components/AccountForm.jsx';
 
 export default function LoginScreen({ onSignedIn }) {
@@ -18,6 +19,10 @@ export default function LoginScreen({ onSignedIn }) {
 
       <div style={{ marginTop: 28, width: '100%', maxWidth: 360 }}>
         <AccountForm onSignedIn={onSignedIn} />
+      </div>
+
+      <div style={{ marginTop: 28, textAlign: 'center' }}>
+        <PairedVersion app="Mage DM" partner="Mage Player" />
       </div>
     </div>
   );
