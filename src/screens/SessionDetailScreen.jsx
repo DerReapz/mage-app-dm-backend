@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
 import { Card, Header, Toast } from '../components/SharedUI.jsx';
+import InviteCode from '../components/InviteCode.jsx';
 import RewardsPanel from '../components/RewardsPanel.jsx';
 import { useTabs } from '../lib/backButton.js';
 import StoryLogPanel from '../components/StoryLogPanel.jsx';
@@ -107,7 +108,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
     <div style={{ minHeight: '100dvh', background: G.bg, paddingBottom: 40 }}>
       <Header
         title={session.name}
-        subtitle={`Invite code: ${session.invite_code}`}
+        subtitle={<InviteCode code={session.invite_code} />}
         onBack={onBack}
       />
 
@@ -119,7 +120,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
         {loading && <div style={{ color: G.muted, fontStyle: 'italic', textAlign: 'center', marginTop: 24 }}>Loading…</div>}
         {!loading && rows.length === 0 && (
           <div style={{ color: G.goldDim, fontStyle: 'italic', textAlign: 'center', marginTop: 24 }}>
-            No characters yet. Share the invite code with your players and have them join from the player app.
+            No characters yet. Tap the invite code above to copy it, then send it to your players so they can join from Mage Player.
           </div>
         )}
 
