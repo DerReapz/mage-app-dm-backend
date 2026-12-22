@@ -36,14 +36,12 @@ npm run dev
 
 ### 3. Android APK
 
-The repo ships a GitHub Action that builds a debug APK on every push to `main`.
+**Build Android APK** runs when `.github/dm-release` changes on `gpt-fork`, or by hand. It publishes the APK to the `mage-dm-staging-apk` branch, where installed apps (2.2.0 and later) find it through **Update now**.
 
 Repo **Settings → Secrets and variables → Actions** must contain:
 
-- `VITE_SUPABASE_URL`
-- `VITE_SUPABASE_ANON_KEY`
-
-After the workflow runs, the APK is under **Actions → latest run → Artifacts → `mage-dm-dashboard-debug`**.
+- `MAGE_STAGING_PUBLISHABLE_KEY`
+- `MAGE_SIGNING_KEY`, the permanent signing key shared with the player app. Android refuses updates signed with any other key, so keep a private copy.
 
 To build locally instead:
 

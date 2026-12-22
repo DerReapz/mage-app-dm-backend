@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTheme } from './context/ThemeContext.jsx';
+import { useAppUpdates } from './components/AppUpdates.jsx';
 import { supabase } from './lib/supabase.js';
 import { sessionCharacters } from './lib/characterEdition.js';
 import LoginScreen          from './screens/LoginScreen.jsx';
@@ -9,6 +10,7 @@ import CharacterSheetView   from './screens/CharacterSheetView.jsx';
 
 export default function App() {
   const G = useTheme();
+  const updates = useAppUpdates();
   const [user,    setUser]    = useState(null);
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState(null);  // selected game_session row
@@ -78,6 +80,7 @@ export default function App() {
   return (
     <SessionsListScreen
       user={user}
+      updates={updates}
       onOpenSession={(s) => setSession(s)}
       onSignOut={() => setUser(null)}
     />
