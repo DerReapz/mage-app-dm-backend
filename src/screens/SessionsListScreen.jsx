@@ -1,9 +1,13 @@
+import { RecoveryAddress } from '../components/AccountForm.jsx';
+import AppUpdates, { UpdateNotice } from '../components/AppUpdates.jsx';
+import PairedVersion from '../components/PairedVersion.jsx';
+import { sessionCharacters } from '../lib/characterEdition.js';
 import { useEffect, useState } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
 import { Card, ConfirmModal, GoldButton, Header, Label, Toast } from '../components/SharedUI.jsx';
 
-export default function SessionsListScreen({ user, onOpenSession, onSignOut }) {
+export default function SessionsListScreen({ user, updates, onOpenSession, onSignOut }) {
   const G = useTheme();
   const [sessions,       setSessions]       = useState([]);
   const [loading,        setLoading]        = useState(true);
@@ -21,7 +25,7 @@ export default function SessionsListScreen({ user, onOpenSession, onSignOut }) {
     // because of RLS, which previously presented as "Delete doesn't work".
     const { data, error } = await supabase
       .from('game_sessions')
-      .select('id, name, invite_code, created_at, deletion_locked')
+      .select('id, dm_id, name, invite_code, created_at, deletion_locked')
       .eq('dm_id', user.id)
       .order('created_at', { ascending: false });
     if (error) toast2(error.message);
@@ -45,10 +49,7 @@ export default function SessionsListScreen({ user, onOpenSession, onSignOut }) {
 
   const backupSession = async (s) => {
     toast2('Preparing backup…');
-    const { data, error } = await supabase
-      .from('characters')
-      .select('id, name, sheet, updated_at, profiles:player_id(handle)')
-      .eq('session_id', s.id);
+    const { data, error } = await sessionCharacters(supabase, s.id, true);
     if (error) { toast2(error.message); return; }
     const payload = {
       session: { id: s.id, name: s.name, invite_code: s.invite_code, created_at: s.created_at },
@@ -102,12 +103,14 @@ export default function SessionsListScreen({ user, onOpenSession, onSignOut }) {
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut({ scope: 'local' });
+    if (error) { toast2('Sign out failed. Please retry.'); return; }
     onSignOut();
   };
 
   return (
     <div style={{ minHeight: '100dvh', background: G.bg, paddingBottom: 40 }}>
+      <UpdateNotice updates={updates} home />
       <Header
         title="Chronicles"
         subtitle={user.email}
@@ -121,6 +124,7 @@ export default function SessionsListScreen({ user, onOpenSession, onSignOut }) {
       />
 
       <div style={{ padding: '14px 16px 0' }}>
+        <RecoveryAddress user={user} />
         <Card>
           <Label>New chronicle</Label>
           <div style={{ display: 'flex', gap: 8 }}>
@@ -193,6 +197,11 @@ export default function SessionsListScreen({ user, onOpenSession, onSignOut }) {
             </div>
           </Card>
         ))}
+      </div>
+
+      <div style={{ padding: '24px 16px 0' }}><AppUpdates updates={updates} /></div>
+      <div style={{ marginTop: 24, textAlign: 'center' }}>
+        <PairedVersion app="Mage DM" partner="Mage Player" />
       </div>
 
       <ConfirmModal

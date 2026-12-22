@@ -203,9 +203,13 @@ export default function BattlemapPanel({ sessionId }) {
             setTokens((p) => p.some((t) => t.id === payload.new.id) ? p : [...p, payload.new]);
           else if (payload.eventType === 'UPDATE')
             setTokens((p) => p.map((t) => (t.id === payload.new.id ? { ...t, ...payload.new } : t)));
-          else if (payload.eventType === 'DELETE')
-            setTokens((p) => p.filter((t) => t.id !== payload.old.id));
         })
+      // DELETE events carry only the primary key, so the map filters above never
+      // match them. Without these, erased ink and removed tokens stay visible.
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'battlemap_strokes' },
+        ({ old }) => setStrokes((p) => p.filter((s) => s.id !== old.id)))
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'battlemap_tokens' },
+        ({ old }) => setTokens((p) => p.filter((t) => t.id !== old.id)))
       .on('postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'battlemaps', filter: `id=eq.${map.id}` },
         (payload) => setMap((p) => ({ ...p, ...payload.new })))
@@ -842,7 +846,7 @@ function AddTokenModal({ G, options, defaultPlayerId, defaultColor, onCancel, on
         </div>
 
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-          <button onClick={onCancel} style={{
+          <button data-back onClick={onCancel} style={{
             fontFamily: 'Cinzel,serif', fontSize: 10, letterSpacing: '.12em',
             border: `1px solid ${G.border}`, borderRadius: 3, background: 'transparent',
             color: G.muted, padding: '8px 14px', cursor: 'pointer',

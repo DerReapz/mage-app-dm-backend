@@ -39,6 +39,9 @@ create table public.characters (
   player_id uuid not null references public.profiles(id) on delete cascade,
   name text not null,
   sheet jsonb not null,
+  edition_id text check (edition_id ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  schema_version bigint check (schema_version between 1 and 9007199254740991),
+  source_char_id text,
   updated_at timestamptz not null default now(),
   unique (session_id, player_id)
 );
@@ -284,6 +287,8 @@ create table public.player_characters (
   char_id            text not null,
   name               text not null,
   sheet              jsonb not null,
+  edition_id text check (edition_id ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  schema_version bigint check (schema_version between 1 and 9007199254740991),
   client_updated_at  timestamptz not null,
   deleted_at         timestamptz,
   updated_at         timestamptz not null default now(),

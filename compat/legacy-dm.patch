@@ -1,0 +1,346 @@
+diff --git a/src/lib/characterEdition.js b/src/lib/characterEdition.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..e59cba3dc2028be2fa3086d1dbc2022e430bad14
+--- /dev/null
++++ b/src/lib/characterEdition.js
+@@ -0,0 +1,68 @@
++const currentProfile = 'mage-ascension-unconfirmed';
++const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
++const scalar = value => value == null || ['string', 'number', 'boolean'].includes(typeof value);
++
++const narrativeKeys = ['appearance', 'distFeatures', 'history', 'possessions', 'notes', 'awakening'];
++
++export function narrativeFields(sheet) {
++  return narrativeKeys.filter(key => sheet[key]);
++}
++
++// Check the portions the current dashboard iterates or renders as text.
++// Never use these fields to identify an edition.
++function compatible(sheet) {
++  if (!object(sheet)) return false;
++  for (const key of ['identity', 'physical', 'social', 'mental']) {
++    if (sheet[key] != null && !object(sheet[key])) return false;
++  }
++  for (const key of ['health', 'willpower', 'paradox', 'arete', 'quint']) {
++    // A missing track inherits defaults; an explicit null would replace the
++    // default and crash the view's .map() or .filter().
++    if (Object.hasOwn(sheet, key) && (!Array.isArray(sheet[key]) || !sheet[key].every(scalar))) return false;
++  }
++  for (const key of ['physSkills', 'socSkills', 'mentSkills', 'spheres', 'backgrounds', 'merits', 'flaws', 'weapons']) {
++    const rows = sheet[key];
++    if (rows != null && (!Array.isArray(rows) || !rows.every(row => object(row) &&
++      ['name','label','spec','value','dmg'].every(field => scalar(row[field]))))) return false;
++  }
++  return ['name','tradition','concept','chronicle','ambition','desire','avatar','paradigm','tutor']
++    .every(field => scalar(sheet.identity?.[field])) &&
++    [...narrativeKeys, 'xpTotal', 'xpSpent']
++      .every(field => scalar(sheet[field]));
++}
++
++function secondEdition(sheet) {
++  const valid = (v,max) => Number.isInteger(v) && v>=0 && v<=max;
++  return object(sheet) && object(sheet.identity) && typeof sheet.identity.name==='string' &&
++    typeof sheet.identity.tradition==='string' && valid(sheet.arete,10) &&
++    ['attributes','abilities','spheres'].every(k=>object(sheet[k]) && Object.values(sheet[k]).every(n=>valid(n,5))) &&
++    Array.isArray(sheet.health) && sheet.health.length===7 && sheet.health.every(n=>valid(n,2)) &&
++    Array.isArray(sheet.willBoxes) && sheet.willBoxes.length===10 && sheet.willBoxes.every(n=>valid(n,2));
++}
++
++export function describeCharacter(row) {
++  const id = typeof row.edition_id === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(row.edition_id)
++    ? row.edition_id : currentProfile;
++  const version = Number.isSafeInteger(row.schema_version) && row.schema_version >= 1 ? row.schema_version : 1;
++  const label = id === 'mage-ascension-2e' ? 'Mage · 2nd Edition' : id === currentProfile ? 'Mage · edition unconfirmed' : id;
++  const supported = version === 1 && (id === 'mage-ascension-2e' ? secondEdition(row.sheet) : id === currentProfile && compatible(row.sheet));
++  const name = (supported && row.sheet.identity?.name) || row.name || 'Unnamed Mage';
++  return { id, version, name, supported, label: label + ' · schema ' + version };
++}
++
++// Use a narrow projection for downloadable session backups. Older servers
++// lack the metadata columns until migration 012 is deployed.
++export async function sessionCharacters(client, sessionId, backup = false) {
++  const query = extended => {
++    const columns = ['id', 'name', 'sheet', 'updated_at', 'profiles:player_id(handle)'];
++    if (!backup) columns.push('player_id');
++    if (extended) columns.push('edition_id', 'schema_version', 'source_char_id');
++    const request = client.from('characters').select(columns.join(',')).eq('session_id', sessionId);
++    return backup ? request : request.order('updated_at', { ascending: false });
++  };
++  const result = await query(true);
++  if (result.error?.code === '42703' && /\b(edition_id|schema_version|source_char_id)\b/.test(result.error.message)) {
++    return query(false);
++  }
++  return result;
++}
+diff --git a/src/lib/characterEdition.test.js b/src/lib/characterEdition.test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..09a44bf7d4945d02da0e6d9a2db3d63d7a4cf60f
+--- /dev/null
++++ b/src/lib/characterEdition.test.js
+@@ -0,0 +1,66 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { describeCharacter, narrativeFields, sessionCharacters } from './characterEdition.js';
++
++const row = { name: 'Test', sheet: { identity: { name: 'Ada' }, arete: [true] } };
++test('legacy sheets use the unconfirmed profile, never a named publication edition', () => {
++  const view = describeCharacter(row);
++  assert.equal(view.supported, true);
++  assert.equal(view.name, 'Ada');
++  assert.match(view.label, /unconfirmed/);
++  assert.equal(view.version, 1);
++});
++
++test('unknown, future and malformed sheets use the original read-only data', () => {
++  for (const other of [{ edition_id: 'other' }, { schema_version: 12 }, { sheet: { health: 5 } },
++    { sheet: { spheres: [null] } }, { sheet: { identity: { name: {} } } }]) {
++    const input = { ...row, ...other };
++    const before = structuredClone(input);
++    assert.equal(describeCharacter(input).supported, false);
++    assert.deepEqual(input, before);
++  }
++});
++
++test('session backup requests metadata, with a restricted legacy retry', async () => {
++  const calls = [];
++  let code = '42703';
++  const client = { from: () => ({ select(columns) {
++    calls.push(columns);
++    return { eq: () => columns.includes('edition_id') ?
++      { error: { code, message: 'missing edition_id' } } : { data: [row] } };
++  } }) };
++  assert.deepEqual((await sessionCharacters(client, 's', true)).data, [row]);
++  assert.match(calls[0], /edition_id,schema_version,source_char_id/);
++  assert.equal(calls.length, 2);
++  code = '42501';
++  assert.equal((await sessionCharacters(client, 's', true)).error.code, code);
++  assert.equal(calls.length, 3);
++});
++
++test('explicit null tracks fall back to read-only data while omitted tracks retain defaults', () => {
++  assert.equal(describeCharacter({ sheet: {} }).supported, true);
++  for (const track of ['health', 'willpower', 'arete', 'quint', 'paradox']) {
++    const sheet = { [track]: null };
++    assert.equal(describeCharacter({ sheet }).supported, false);
++    assert.equal(sheet[track], null);
++  }
++});
++
++test('each narrative field can be the only visible one', () => {
++  assert.deepEqual(narrativeFields({ notes: '' }), []);
++  for (const key of ['appearance', 'distFeatures', 'history', 'possessions', 'notes', 'awakening']) {
++    assert.deepEqual(narrativeFields({ [key]: 'A story' }), [key]);
++  }
++});
++
++test('Second Edition requires its own tracks, schema and numeric ratings',()=>{
++  const second={edition_id:'mage-ascension-2e',schema_version:1,sheet:{
++    identity:{name:'Ada',tradition:'Verbena'},arete:2,attributes:{Appearance:3},
++    abilities:{Dodge:2},spheres:{Life:2},health:Array(7).fill(0),willBoxes:Array(10).fill(1),
++  }};
++  assert.equal(describeCharacter(second).supported,true);
++  assert.equal(describeCharacter({...second,schema_version:2}).supported,false);
++  assert.equal(describeCharacter({...second,sheet:row.sheet}).supported,false);
++  second.sheet.attributes.Appearance=6;
++  assert.equal(describeCharacter(second).supported,false);
++});
+diff --git a/src/screens/CharacterSheetView.jsx b/src/screens/CharacterSheetView.jsx
+index fc65acb721bba5844a26e521b284222025b0132d..6e0a4503a9effe8fa4e0ac94e735fbd4893ccfa6 100644
+--- a/src/screens/CharacterSheetView.jsx
++++ b/src/screens/CharacterSheetView.jsx
+@@ -1,3 +1,5 @@
++import SecondEditionView from './SecondEditionView.jsx';
++import { describeCharacter, narrativeFields } from '../lib/characterEdition.js';
+ import { useMemo } from 'react';
+ import { useTheme } from '../context/ThemeContext.jsx';
+ import { mergeSheet } from '../data/defaultSheet.js';
+@@ -59,15 +61,29 @@ function Section({ title, children }) {
+ 
+ export default function CharacterSheetView({ character, onBack }) {
+   const G = useTheme();
+-  const sheet = useMemo(() => mergeSheet(character.sheet), [character.sheet]);
++  const { supported, label, name } = describeCharacter(character);
++  const second = supported && character.edition_id === 'mage-ascension-2e';
++  const sheet = useMemo(() => supported && !second ? mergeSheet(character.sheet) : null, [character.sheet, supported, second]);
++  if (second) return <SecondEditionView sheet={character.sheet} name={name} onBack={onBack}/>;
++  if (!supported) return (
++    <div style={{ minHeight: '100dvh', background: G.bg, color: G.text }}>
++      <Header title={name} subtitle={label} onBack={onBack} />
++      <div style={{ padding: 16 }}>
++        <h2>Read-only data</h2>
++        <p>This dashboard cannot render the supplied profile, version or sheet structure. The original shared data is shown below.</p>
++        <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(character.sheet, null, 2)}</pre>
++      </div>
++    </div>
++  );
+ 
+   const id = sheet.identity || {};
++  const narrative = narrativeFields(sheet);
+ 
+   return (
+     <div style={{ minHeight: '100dvh', background: G.bg, paddingBottom: 40 }}>
+       <Header
+         title={id.name || character.name || 'Unnamed Mage'}
+-        subtitle={[id.tradition, id.concept].filter(Boolean).join(' · ') || '—'}
++        subtitle={[label, id.tradition, id.concept].filter(Boolean).join(' · ') || '—'}
+         onBack={onBack}
+       />
+ 
+@@ -196,15 +212,13 @@ export default function CharacterSheetView({ character, onBack }) {
+           </Section>
+         )}
+ 
+-        {(sheet.notes || sheet.history || sheet.appearance) && (
++        {narrative.length > 0 && (
+           <Section title="Narrative">
+-            {['appearance','distFeatures','history','possessions','notes','awakening'].map((k) => (
+-              sheet[k] ? (
+-                <div key={k} style={{ marginBottom: 8 }}>
+-                  <div style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: G.muted, textTransform: 'uppercase' }}>{k}</div>
+-                  <div style={{ fontFamily: 'EB Garamond,serif', fontSize: 13, color: G.text, whiteSpace: 'pre-wrap' }}>{sheet[k]}</div>
+-                </div>
+-              ) : null
++            {narrative.map((k) => (
++              <div key={k} style={{ marginBottom: 8 }}>
++                <div style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: G.muted, textTransform: 'uppercase' }}>{k}</div>
++                <div style={{ fontFamily: 'EB Garamond,serif', fontSize: 13, color: G.text, whiteSpace: 'pre-wrap' }}>{sheet[k]}</div>
++              </div>
+             ))}
+           </Section>
+         )}
+diff --git a/src/screens/SecondEditionView.jsx b/src/screens/SecondEditionView.jsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..da90dd24baa93813a37cf273cf5a14c75174fc6a
+--- /dev/null
++++ b/src/screens/SecondEditionView.jsx
+@@ -0,0 +1,46 @@
++import { useTheme } from '../context/ThemeContext.jsx';
++import { Card, Header, Label } from '../components/SharedUI.jsx';
++
++const title = k => k.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,c=>c.toUpperCase());
++function rows(value) {
++  if (value == null || value === '') return null;
++  if (typeof value!=='object') return String(value);
++  return Object.entries(value).filter(([key])=>key!=='sketch').map(([k,v])=>{
++    const text=rows(v);
++    if (!text || (Array.isArray(text) && text.every(t=>!t))) return null;
++    return <div key={k} style={{margin:'3px 0 3px 8px'}}>
++      <strong>{Array.isArray(value)?Number(k)+1:title(k)}</strong> · {text}
++    </div>;
++  });
++}
++export default function SecondEditionView({sheet:s,name,onBack}) {
++  const G=useTheme();
++  const overview = {
++    Arete:s.arete, Willpower:s.willpower, Available:s.willBoxes.filter(v=>v===1).length,
++    Spent:s.willBoxes.filter(v=>v===2).length, Quintessence:s.quintessence, Paradox:s.paradox,
++    Health:s.health.map(v=>['□','/','×'][v]).join(' '),Experience:s.experience,
++  };
++  const {page4={},identity,attributes,abilities,spheres,specialities,foci,health,experience,willBoxes,
++    willpower,quintessence,paradox,arete,inventoryRevision,...rest}=s;
++  const {cabal,sketch,...history}=page4 || {};
++  const member=id=>Array.isArray(cabal?.members)?cabal.members.find(m=>m?.id===id)?.name:null;
++  const links=Array.isArray(cabal?.links)?cabal.links.map(l=>[member(l?.from),l?.label,member(l?.to)].map(String).join(' · ')):[];
++  return <div style={{color:G.text,background:G.bg,paddingBottom:40,overflowWrap:'anywhere'}}>
++    <Header title={name} subtitle="Mage · 2nd Edition" onBack={onBack}/>
++    <div style={{padding:14,whiteSpace:'pre-wrap'}}>
++      <Card><Label>Advantages</Label>{rows(overview)}</Card>
++      <Card><Label>Identity</Label>{rows(identity)}</Card>
++      {Object.entries({attributes,abilities,spheres}).map(([k,traits])=><Card key={k}>
++        <Label>{title(k)}</Label>
++        {Object.entries(traits).map(([trait,n])=><div key={trait} style={{display:'flex',gap:10,padding:4}}>
++          <span style={{flex:1}}>{trait} {String((k==='spheres'?foci:specialities)?.[trait]||'')}</span>
++          <span style={{color:G.gold}}>{'●'.repeat(n)}{'○'.repeat(5-n)}</span>
++        </div>)}
++      </Card>)}
++      <Card><Label>Details and possessions</Label>{rows(rest)}</Card>
++      <Card><Label>History and Cabal</Label>{rows(history)}{rows(Array.isArray(cabal?.members)?cabal.members.map(m=>m?.name):[])}{rows(links)}
++        {typeof sketch==='string' && sketch.startsWith('data:image/jpeg;base64,') && <img src={sketch} alt="Character sketch" style={{maxWidth:'100%'}}/>}
++      </Card>
++    </div>
++  </div>;
++}
+diff --git a/src/screens/SessionDetailScreen.jsx b/src/screens/SessionDetailScreen.jsx
+index ff1759e1a8919fd0591835a725381b61363621cf..5abaac993cf9606d4729cd911a53b1fc897c7a1c 100644
+--- a/src/screens/SessionDetailScreen.jsx
++++ b/src/screens/SessionDetailScreen.jsx
+@@ -1,3 +1,4 @@
++import { describeCharacter, sessionCharacters } from '../lib/characterEdition.js';
+ import { useEffect, useState } from 'react';
+ import { useTheme } from '../context/ThemeContext.jsx';
+ import { supabase } from '../lib/supabase.js';
+@@ -32,11 +33,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
+   const load = async () => {
+     setLoading(true);
+     // RLS lets the DM see all characters in their sessions.
+-    const { data, error } = await supabase
+-      .from('characters')
+-      .select('id, player_id, name, sheet, updated_at, profiles:player_id(handle)')
+-      .eq('session_id', session.id)
+-      .order('updated_at', { ascending: false });
++    const { data, error } = await sessionCharacters(supabase, session.id);
+     if (error) toast2(error.message);
+     setRows(data || []);
+     setLoading(false);
+@@ -103,10 +100,10 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
+         )}
+ 
+         {rows.map((r) => {
+-          const s     = r.sheet || {};
+-          const name  = s.identity?.name || r.name || 'Unnamed Mage';
++          const { name, supported, label } = describeCharacter(r);
++          const s = supported ? r.sheet : {};
+           const trad  = s.identity?.tradition || '—';
+-          const arete = (s.arete || []).filter(Boolean).length;
++          const arete = Number.isInteger(s.arete) ? s.arete : (s.arete || []).filter(Boolean).length;
+           const dmg   = (s.health || []).filter((v) => v > 0).length;
+           const max   = (s.health || []).length || 15;
+           const ts    = r.updated_at ? new Date(r.updated_at).toLocaleString() : '';
+@@ -119,6 +116,8 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
+                     {r.profiles?.handle || ''}
+                   </div>
+                 </div>
++                <div style={{ color: G.textDim, overflowWrap: 'anywhere' }}>{label}</div>
++                {supported ? <>
+                 <div style={{ fontSize: 13, color: G.textDim, marginTop: 3 }}>{trad}</div>
+                 <div style={{ display: 'flex', gap: 14, marginTop: 6, flexWrap: 'wrap' }}>
+                   <span style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: G.goldDim }}>
+@@ -129,6 +128,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
+                   </span>
+                   <span style={{ fontFamily: 'Cinzel,serif', fontSize: 9, color: `${G.gold}44` }}>{ts}</span>
+                 </div>
++                </> : <p style={{ color: G.muted }}>Read-only data · {ts}</p>}
+               </div>
+             </Card>
+           );
+diff --git a/src/screens/SessionsListScreen.jsx b/src/screens/SessionsListScreen.jsx
+index 85d22407abc5d7f966cd20b6a7703d53147bf9c3..79e0e8644c6a5baa9199ca2aee3ad4350dde8363 100644
+--- a/src/screens/SessionsListScreen.jsx
++++ b/src/screens/SessionsListScreen.jsx
+@@ -1,3 +1,4 @@
++import { sessionCharacters } from '../lib/characterEdition.js';
+ import { useEffect, useState } from 'react';
+ import { useTheme } from '../context/ThemeContext.jsx';
+ import { supabase } from '../lib/supabase.js';
+@@ -45,10 +46,7 @@ export default function SessionsListScreen({ user, onOpenSession, onSignOut }) {
+ 
+   const backupSession = async (s) => {
+     toast2('Preparing backup…');
+-    const { data, error } = await supabase
+-      .from('characters')
+-      .select('id, name, sheet, updated_at, profiles:player_id(handle)')
+-      .eq('session_id', s.id);
++    const { data, error } = await sessionCharacters(supabase, s.id, true);
+     if (error) { toast2(error.message); return; }
+     const payload = {
+       session: { id: s.id, name: s.name, invite_code: s.invite_code, created_at: s.created_at },
+@@ -102,7 +100,8 @@ export default function SessionsListScreen({ user, onOpenSession, onSignOut }) {
+   };
+ 
+   const signOut = async () => {
+-    await supabase.auth.signOut();
++    const { error } = await supabase.auth.signOut({ scope: 'local' });
++    if (error) { toast2('Sign out failed. Please retry.'); return; }
+     onSignOut();
+   };
+ 

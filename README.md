@@ -22,7 +22,7 @@ Storyteller-side companion app for the [self-attempt-maging-app](https://github.
 
 1. Create a project at https://supabase.com.
 2. SQL editor → paste [`supabase/schema.sql`](../supabase/schema.sql) → Run.
-3. Authentication → Providers → enable **Email**. For initial testing, turn **"Confirm email"** off so signups are immediate; turn it back on for production.
+3. Enable **Email** and **Confirm email**, then follow the [email verification and password recovery setup](EMAIL-SETUP.md). Use the same project as the player app.
 4. Copy the project URL and the **anon** (publishable) key.
 
 ### 2. Local dev
@@ -36,14 +36,12 @@ npm run dev
 
 ### 3. Android APK
 
-The repo ships a GitHub Action that builds a debug APK on every push to `main`.
+**Build Android APK** runs when `.github/dm-release` changes on `gpt-fork`, or by hand. It publishes the APK to the `mage-dm-staging-apk` branch, where installed apps (2.2.0 and later) find it through **Update now**.
 
 Repo **Settings → Secrets and variables → Actions** must contain:
 
-- `VITE_SUPABASE_URL`
-- `VITE_SUPABASE_ANON_KEY`
-
-After the workflow runs, the APK is under **Actions → latest run → Artifacts → `mage-dm-dashboard-debug`**.
+- `MAGE_STAGING_PUBLISHABLE_KEY`
+- `MAGE_SIGNING_KEY`, the permanent signing key shared with the player app. Android refuses updates signed with any other key, so keep a private copy.
 
 To build locally instead:
 

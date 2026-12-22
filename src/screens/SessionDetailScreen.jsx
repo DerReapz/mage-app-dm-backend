@@ -1,12 +1,16 @@
+import { describeCharacter, sessionCharacters } from '../lib/characterEdition.js';
 import { useEffect, useState } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
 import { Card, Header, Toast } from '../components/SharedUI.jsx';
+import RewardsPanel from '../components/RewardsPanel.jsx';
+import { useTabs } from '../lib/backButton.js';
 import StoryLogPanel from '../components/StoryLogPanel.jsx';
 import BattlemapPanel from '../components/BattlemapPanel.jsx';
 
 const TABS = [
   { id: 'chars',     label: 'Characters', icon: '⬟' },
+  { id: 'rewards', label: 'Rewards', icon: '✦' },
   { id: 'chronicle', label: 'Chronicle',  icon: '✒' },
   { id: 'map',       label: 'Map',        icon: '⬢' },
 ];
@@ -18,7 +22,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
   const [rows,    setRows]    = useState([]);
   const [loading, setLoading] = useState(true);
   const [toast,   setToast]   = useState('');
-  const [tab,     setTab]     = useState(
+  const [tab, setTab, previousTab] = useTabs(
     () => localStorage.getItem(LAST_TAB_PREFIX + session.id) || 'chars',
   );
 
@@ -32,11 +36,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
   const load = async () => {
     setLoading(true);
     // RLS lets the DM see all characters in their sessions.
-    const { data, error } = await supabase
-      .from('characters')
-      .select('id, player_id, name, sheet, updated_at, profiles:player_id(handle)')
-      .eq('session_id', session.id)
-      .order('updated_at', { ascending: false });
+    const { data, error } = await sessionCharacters(supabase, session.id);
     if (error) toast2(error.message);
     setRows(data || []);
     setLoading(false);
@@ -51,6 +51,12 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
       .on('postgres_changes',
         { event: '*', schema: 'public', table: 'characters', filter: `session_id=eq.${session.id}` },
         () => load(),
+      )
+      // DELETE events carry only the primary key, so the session filter above
+      // never matches them. Without this a player who leaves stays listed.
+      .on('postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'characters' },
+        ({ old }) => setRows((prev) => prev.filter((r) => r.id !== old?.id)),
       )
       .subscribe();
     return () => { supabase.removeChannel(ch); };
@@ -75,16 +81,17 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
             <button
               key={t.id}
               onClick={() => selectTab(t.id)}
+              data-back={t.id === previousTab ? 'tab' : undefined}
               style={{
                 flex: 1, background: 'transparent', border: 'none', cursor: 'pointer',
-                padding: '10px 12px',
+                padding: '10px 2px', flexDirection: 'column', minWidth: 0,
                 display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
                 borderBottom: `2px solid ${on ? G.gold : 'transparent'}`,
               }}
             >
               <span style={{ fontSize: 14, color: on ? G.gold : G.goldDim, lineHeight: 1 }}>{t.icon}</span>
               <span style={{
-                fontFamily: 'Cinzel,serif', fontSize: 11, letterSpacing: '.18em',
+                fontFamily: 'Cinzel,serif', fontSize: 10, letterSpacing: '.04em',
                 color: on ? G.gold : G.muted, textTransform: 'uppercase',
               }}>{t.label}</span>
             </button>
@@ -103,10 +110,10 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
         )}
 
         {rows.map((r) => {
-          const s     = r.sheet || {};
-          const name  = s.identity?.name || r.name || 'Unnamed Mage';
+          const { name, supported, label } = describeCharacter(r);
+          const s = supported ? r.sheet : {};
           const trad  = s.identity?.tradition || '—';
-          const arete = (s.arete || []).filter(Boolean).length;
+          const arete = Number.isInteger(s.arete) ? s.arete : (s.arete || []).filter(Boolean).length;
           const dmg   = (s.health || []).filter((v) => v > 0).length;
           const max   = (s.health || []).length || 15;
           const ts    = r.updated_at ? new Date(r.updated_at).toLocaleString() : '';
@@ -119,6 +126,8 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
                     {r.profiles?.handle || ''}
                   </div>
                 </div>
+                <div style={{ color: G.textDim, overflowWrap: 'anywhere' }}>{label}</div>
+                {supported ? <>
                 <div style={{ fontSize: 13, color: G.textDim, marginTop: 3 }}>{trad}</div>
                 <div style={{ display: 'flex', gap: 14, marginTop: 6, flexWrap: 'wrap' }}>
                   <span style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: G.goldDim }}>
@@ -129,6 +138,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
                   </span>
                   <span style={{ fontFamily: 'Cinzel,serif', fontSize: 9, color: `${G.gold}44` }}>{ts}</span>
                 </div>
+                </> : <p style={{ color: G.muted }}>Read-only data · {ts}</p>}
               </div>
             </Card>
           );
@@ -136,13 +146,14 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
       </div>
 
       <div style={{ padding: '14px 16px 0', display: tab === 'chronicle' ? 'block' : 'none' }}>
-        <StoryLogPanel sessionId={session.id} />
+        <StoryLogPanel sessionId={session.id} sessionName={session.name} />
       </div>
 
       <div style={{ padding: '14px 16px 0', display: tab === 'map' ? 'block' : 'none' }}>
         <BattlemapPanel sessionId={session.id} />
       </div>
 
+      {tab === 'rewards' && <RewardsPanel key={session.id} session={session} rows={rows} loading={loading} refresh={load}/>}
       <Toast msg={toast} />
     </div>
   );

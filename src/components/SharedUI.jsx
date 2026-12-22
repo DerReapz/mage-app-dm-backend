@@ -21,7 +21,7 @@ export function Header({ title, subtitle, right, onBack }) {
       display: 'flex', alignItems: 'center', gap: 12,
     }}>
       {onBack && (
-        <button onClick={onBack} style={{
+        <button data-back="screen" onClick={onBack} style={{
           fontFamily: 'Cinzel,serif', fontSize: 11, letterSpacing: '.15em',
           border: `1px solid ${G.gold}55`, borderRadius: 3,
           background: 'transparent', color: G.goldDim, padding: '6px 10px', cursor: 'pointer',
@@ -96,7 +96,7 @@ export function ConfirmModal({ message, onConfirm, onCancel }) {
           {message}
         </div>
         <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-          <button onClick={onCancel} style={{
+          <button data-back onClick={onCancel} style={{
             fontFamily: 'Cinzel,serif', fontSize: 10, letterSpacing: '.15em',
             border: `1px solid ${G.border}`, borderRadius: 3,
             background: 'transparent', color: G.muted, padding: '8px 14px', cursor: 'pointer',
