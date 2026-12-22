@@ -55,6 +55,9 @@ jobs:
         run: |
           npm run cap:add:android
           npm run cap:sync
+          VERSION=$(node -p "require('./package.json').version")
+          sed -i "s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle
+          grep -F "versionName \"$VERSION\"" android/app/build.gradle
           chmod +x android/gradlew
       - name: Build debug APK
         working-directory: android
@@ -70,6 +73,7 @@ jobs:
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -F "package: name='$STAGING_ID'" "$RUNNER_TEMP/badging.txt"
           grep -F "application-label:'Mage DM Staging'" "$RUNNER_TEMP/badging.txt"
+          grep -F "versionName='$(node -p "require('./package.json').version")'" "$RUNNER_TEMP/badging.txt"
           unzip -p "$apk" 'assets/public/assets/*.js' > "$RUNNER_TEMP/bundle.js"
           node <<'JS'
           const js = require('fs').readFileSync(process.env.RUNNER_TEMP + '/bundle.js', 'utf8');
