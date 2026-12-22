@@ -282,7 +282,7 @@ export default function StoryLogPanel({ sessionId, sessionName }) {
               onBlur={(e) => commitRename(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setRenaming(false); }}
               style={{
-                flex: 1, background: G.surface, border: `1px solid ${G.gold}66`, color: G.text,
+                flex: 1, minWidth: 0, background: G.surface, border: `1px solid ${G.gold}66`, color: G.text,
                 fontFamily: 'Cinzel,serif', fontSize: 12, padding: '4px 8px', borderRadius: 2, boxSizing: 'border-box',
               }}
             />
