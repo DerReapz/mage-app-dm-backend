@@ -144,7 +144,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
       </div>
 
       <div style={{ padding: '14px 16px 0', display: tab === 'chronicle' ? 'block' : 'none' }}>
-        <StoryLogPanel sessionId={session.id} />
+        <StoryLogPanel sessionId={session.id} sessionName={session.name} />
       </div>
 
       <div style={{ padding: '14px 16px 0', display: tab === 'map' ? 'block' : 'none' }}>
