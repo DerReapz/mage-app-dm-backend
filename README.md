@@ -22,6 +22,7 @@ Storyteller-side companion app for the [self-attempt-maging-app](https://github.
 
 1. Create a project at https://supabase.com.
 2. SQL editor → paste [`supabase/schema.sql`](../supabase/schema.sql) → Run.
+   Then run `supabase/migrations/013` to `018` in order. See [the reward library](supabase/REWARDS.md) for a query that shows which reward migrations are in place.
 3. Enable **Email** and **Confirm email**, then follow the [email verification and password recovery setup](EMAIL-SETUP.md). Use the same project as the player app.
 4. Copy the project URL and the **anon** (publishable) key.
 
