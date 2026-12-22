@@ -1,0 +1,15 @@
+// Appended to the generated android/app/build.gradle by the Build APK workflow.
+android {
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            all {
+                maxHeapSize = '2g'
+                testLogging { exceptionFormat 'full' }
+            }
+        }
+    }
+}
+dependencies {
+    testImplementation 'org.robolectric:robolectric:4.11.1'
+}

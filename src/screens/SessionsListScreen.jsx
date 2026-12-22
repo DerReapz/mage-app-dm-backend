@@ -1,4 +1,5 @@
 import { RecoveryAddress } from '../components/AccountForm.jsx';
+import AppUpdates, { UpdateNotice } from '../components/AppUpdates.jsx';
 import PairedVersion from '../components/PairedVersion.jsx';
 import { sessionCharacters } from '../lib/characterEdition.js';
 import { useEffect, useState } from 'react';
@@ -6,7 +7,7 @@ import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
 import { Card, ConfirmModal, GoldButton, Header, Label, Toast } from '../components/SharedUI.jsx';
 
-export default function SessionsListScreen({ user, onOpenSession, onSignOut }) {
+export default function SessionsListScreen({ user, updates, onOpenSession, onSignOut }) {
   const G = useTheme();
   const [sessions,       setSessions]       = useState([]);
   const [loading,        setLoading]        = useState(true);
@@ -109,6 +110,7 @@ export default function SessionsListScreen({ user, onOpenSession, onSignOut }) {
 
   return (
     <div style={{ minHeight: '100dvh', background: G.bg, paddingBottom: 40 }}>
+      <UpdateNotice updates={updates} home />
       <Header
         title="Chronicles"
         subtitle={user.email}
@@ -197,6 +199,7 @@ export default function SessionsListScreen({ user, onOpenSession, onSignOut }) {
         ))}
       </div>
 
+      <div style={{ padding: '24px 16px 0' }}><AppUpdates updates={updates} /></div>
       <div style={{ marginTop: 24, textAlign: 'center' }}>
         <PairedVersion app="Mage DM" partner="Mage Player" />
       </div>
