@@ -20,6 +20,7 @@ export function useAppUpdates(api=nativeUpdates) {
   const [failed,setFailed]=useState(false);
   const [name,setName]=useState('');
   const [opened,setOpened]=useState(false);
+  const [previous,setPrevious]=useState('');
   const locked=useRef(false);
   const lastCheck=useRef(0);
 
@@ -41,11 +42,13 @@ export function useAppUpdates(api=nativeUpdates) {
       }
       if (result.opened) {
         setOpened(true);
-        setMessage('Tap Install when Android asks. If you closed it, tap Update now again.');
+        setMessage('Tap Install when Android asks. If you closed it, tap '+
+          (install==='previous'?'Restore previous version':'Update now')+' again.');
         return;
       }
       setAvailable(result.available || '');
       setName(result.name || '');
+      setPrevious(result.previous || '');
       setMessage(result.empty?'No updates published yet.':
         result.available?(result.name?'Version '+result.name:'A newer version')+' is available.':'You have the latest version.');
     } catch(e) {
@@ -88,7 +91,11 @@ export function useAppUpdates(api=nativeUpdates) {
     try { await api.restore(); }
     catch(e) { setMessage(e.message); setBusy(''); locked.current=false; }
   }
-  return {current,available,name,message,busy,failed,opened,check,restore,
+  function goBack() {
+    if (window.confirm('Go back to version '+previous+'? Your characters and chronicles are kept. '+
+      'Android will ask you to confirm.')) check('previous');
+  }
+  return {current,available,name,message,busy,failed,opened,check,restore,previous,goBack,
     install:()=>available && check(available), hide:()=>dismiss(available), visible:!!available && available!==dismissed};
 }
 
@@ -125,7 +132,7 @@ export function UpdateNotice({updates,home}) {
 export default function AppUpdates({updates}) {
   const t=useTheme();
   if (!updates?.current) return null;
-  const {current,available,message,busy,check,install,restore}=updates;
+  const {current,available,message,busy,check,install,restore,previous,goBack}=updates;
   return <section aria-label="App updates" style={{marginBottom:24,color:t.text}}>
     <h3 style={{color:t.gold}}>App updates</h3>
     <p style={{margin:'8px 0'}}>{channelName(current)} · Version {version} · Build {current.version}</p>
@@ -135,6 +142,8 @@ export default function AppUpdates({updates}) {
       {available && <button style={controls(t)} disabled={!!busy} onClick={install}>{isApp(available)?'Update now':'Install and restart'}</button>}
       {current.version!==current.bundled && <button style={controls(t)} disabled={!!busy}
         onClick={restore}>Restore bundled version</button>}
+      {previous && <button style={controls(t)} disabled={!!busy}
+        onClick={goBack}>Restore previous version ({previous})</button>}
     </div>
   </section>;
 }

@@ -43,6 +43,8 @@ Repo **Settings → Secrets and variables → Actions** must contain:
 - `MAGE_STAGING_PUBLISHABLE_KEY`
 - `MAGE_SIGNING_KEY`, the permanent signing key shared with the player app. Android refuses updates signed with any other key, so keep a private copy.
 
+Each release also carries the version before it, so a phone can go back without losing data. To move every phone in both apps back to one version, run **Build Android APK** with that version, and **Build APK** in the player repository with the same version. Neither is published until both are ready. See "Going back to an earlier version" in the player repository's PLAYER-UPDATES.md.
+
 To build locally instead:
 
 ```bash
