@@ -59,10 +59,9 @@ export default function StoryLogPanel({ sessionId }) {
       .eq('id', job.pageId);
     if (error) { setErr(error.message); setStatus('error'); return; }
     setSavedAt(new Date());
-    if (pendingRef.current && pendingRef.current.pageId === job.pageId &&
-        pendingRef.current.content === job.content) {
-      dirtyRef.current = false;
-    }
+    // The job is taken out of pendingRef before saving, so anything there now
+    // is a newer edit. Otherwise accept remote changes to this chapter again.
+    if (!pendingRef.current) dirtyRef.current = false;
     setStatus('idle');
   };
 
@@ -142,7 +141,8 @@ export default function StoryLogPanel({ sessionId }) {
   }, [sessionId]);
 
   useEffect(() => {
-    if (activeId && !pages.find((p) => p.id === activeId)) setActiveId(pages[0]?.id || null);
+    // Also covers the first chapter arriving live in an empty chronicle.
+    if (!pages.some((p) => p.id === activeId)) setActiveId(pages[0]?.id || null);
   }, [pages, activeId]);
 
   // ── Actions ──────────────────────────────────────────────────────────

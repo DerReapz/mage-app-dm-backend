@@ -51,6 +51,12 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
         { event: '*', schema: 'public', table: 'characters', filter: `session_id=eq.${session.id}` },
         () => load(),
       )
+      // DELETE events carry only the primary key, so the session filter above
+      // never matches them. Without this a player who leaves stays listed.
+      .on('postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'characters' },
+        ({ old }) => setRows((prev) => prev.filter((r) => r.id !== old?.id)),
+      )
       .subscribe();
     return () => { supabase.removeChannel(ch); };
   }, [session.id]);

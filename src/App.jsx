@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTheme } from './context/ThemeContext.jsx';
 import { supabase } from './lib/supabase.js';
+import { sessionCharacters } from './lib/characterEdition.js';
 import LoginScreen          from './screens/LoginScreen.jsx';
 import SessionsListScreen   from './screens/SessionsListScreen.jsx';
 import SessionDetailScreen  from './screens/SessionDetailScreen.jsx';
@@ -23,6 +24,28 @@ export default function App() {
     });
     return () => sub.subscription.unsubscribe();
   }, []);
+
+  // Keep an open sheet live. The roster, which has its own subscription, is
+  // unmounted while a sheet is shown.
+  useEffect(() => {
+    if (!char?.id) return undefined;
+    const id = char.id;
+    let active = true;
+    const refresh = async () => {
+      const { data } = await sessionCharacters(supabase, session.id);
+      const row = data?.find((r) => r.id === id);
+      if (active && row) setChar(row);
+    };
+    const ch = supabase
+      .channel(`character-${id}`)
+      .on('postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'characters', filter: `id=eq.${id}` },
+        refresh,
+      )
+      // Catch an edit made between opening the sheet and the channel joining.
+      .subscribe((status) => { if (status === 'SUBSCRIBED') refresh(); });
+    return () => { active = false; supabase.removeChannel(ch); };
+  }, [char?.id]);
 
   if (loading) {
     return (
