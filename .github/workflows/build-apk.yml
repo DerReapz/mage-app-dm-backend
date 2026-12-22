@@ -2,6 +2,11 @@ name: Build Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      rollback:
+        description: 'Mass rollback: the version everyone must go back to, such as 2.2.3. Run it in BOTH repositories. Leave empty for a normal release.'
+        type: string
+        default: ''
   push:
     branches: [gpt-fork]
     paths: ['.github/dm-release']
@@ -14,16 +19,52 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  # Chooses the versions to build. A release also rebuilds the version before it,
+  # ready for phones on which the new one fails. See scripts/release-plan.mjs.
+  plan:
     if: github.ref == 'refs/heads/gpt-fork' && !github.event.deleted
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
     env:
+      CHANNEL: mage-dm-staging-apk
+      MARKER: .github/dm-release
+      ROLLBACK: ${{ inputs.rollback }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test scripts/*.test.mjs
+      - id: plan
+        run: node scripts/release-plan.mjs plan
+
+  build:
+    needs: plan
+    name: build ${{ matrix.version }} (${{ matrix.variant }})
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.plan).build }}
+    defaults:
+      run:
+        working-directory: app
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SOURCE: ${{ matrix.source }}
+      CODE: ${{ matrix.code }}
+      STAMP: ${{ matrix.stamp }}
+      VARIANT: ${{ matrix.variant }}
       VITE_SUPABASE_URL: https://ivyhhqtonrakxuttmhed.supabase.co
       STAGING_ID: com.magesheet.dmdashboard.staging
       CHANNEL: mage-dm-staging-apk
     steps:
       - name: Require the permanent signing key
+        working-directory: .
         env:
           HAS_KEY: ${{ secrets.MAGE_SIGNING_KEY != '' }}
         run: |
@@ -31,11 +72,21 @@ jobs:
             echo "::error::Add the MAGE_SIGNING_KEY repository secret, then re-run this workflow. Without it, phones refuse the APK as an update."
             exit 1
           fi
+      # The version being built, and beside it this commit's release scripts.
       - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ matrix.source }}
+      - uses: actions/checkout@v4
+        with:
+          path: tools
+          fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: app/package-lock.json
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -71,7 +122,7 @@ jobs:
         run: |
           npm run cap:add:android
           npm run cap:sync
-          node scripts/apk-release.mjs prepare "$CHANNEL"
+          node ../tools/scripts/apk-release.mjs prepare "$CHANNEL"
           chmod +x android/gradlew
       - name: Test Android updates
         run: cd android && ./gradlew :app:testDebugUnitTest --tests '*AppUpdatesTest' --no-daemon
@@ -105,51 +156,86 @@ jobs:
               !js.includes(process.env.STAGING_KEY) || js.includes('idobbgtazfokwojgawmj'))
             throw Error('Unexpected APK backend configuration');
           JS
-          BUILD_TOOLS="$tools" node scripts/apk-release.mjs package "$apk" Mage-DM release-apk
+          BUILD_TOOLS="$tools" node ../tools/scripts/apk-release.mjs package "$apk" "Mage-DM$([ "$VARIANT" = recovery ] && echo -Recovery)" release-apk
           cat release-apk/apk.json
       - uses: actions/upload-artifact@v4
         with:
-          name: mage-dm-staging-debug
-          path: release-apk/
+          name: apk-${{ matrix.variant }}
+          path: app/release-apk/
           if-no-files-found: error
           retention-days: 30
 
   # Installed apps read apk.json from this branch and download the APK it names.
   publish:
-    needs: build
+    needs: [plan, build]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 55
     permissions:
       contents: write
+    env:
+      CHANNEL: mage-dm-staging-apk
+      PLAN: ${{ needs.plan.outputs.plan }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - uses: actions/download-artifact@v4
         with:
+          pattern: apk-*
+          path: built
+      - name: Join the release and its recovery version
+        run: |
+          mkdir joined
+          for dir in built/apk-*; do mv "$dir" "joined/${dir#built/apk-}"; done
+          node scripts/release-plan.mjs combine joined feed
+          cat feed/apk.json feed/releases.json
+      - uses: actions/upload-artifact@v4
+        with:
           name: mage-dm-staging-debug
-          path: release-apk
-      - name: Offer the APK to installed apps
+          path: feed/
+          retention-days: 30
+      - name: Prepare the commit
+        run: |
+          set -euo pipefail
+          for part in '' .recovery; do
+            file=$(jq -r "$part.file // empty" feed/apk.json)
+            [ -z "$file" ] || test "$(sha256sum "feed/$file" | cut -d' ' -f1)" = "$(jq -r "$part.sha256" feed/apk.json)"
+          done
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          export GIT_INDEX_FILE="$RUNNER_TEMP/apk-index"
+          for path in feed/*; do
+            blob=$(git hash-object -w "$path")
+            git update-index --add --cacheinfo "100644,$blob,${path#feed/}"
+          done
+          # One commit without history, so the repository does not grow with each release.
+          echo "COMMIT=$(git commit-tree "$(git write-tree)" -m "DM APK $GITHUB_RUN_ID from $GITHUB_SHA")" >> "$GITHUB_ENV"
+      - name: Wait until both apps are ready to roll back
+        if: inputs.rollback != ''
         env:
-          CHANNEL: mage-dm-staging-apk
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git push --force origin "$COMMIT:refs/heads/$CHANNEL-next"
+          node scripts/release-plan.mjs pair feed
+      - name: Offer the APK to installed apps
         run: |
           set -euo pipefail
           ref=refs/heads/$CHANNEL
           test "$(git ls-remote origin refs/heads/$GITHUB_REF_NAME | cut -f1)" = "$GITHUB_SHA"
-          file=$(jq -r .file release-apk/apk.json)
-          test "$(sha256sum "release-apk/$file" | cut -d' ' -f1)" = "$(jq -r .sha256 release-apk/apk.json)"
           lease=
           if git ls-remote --exit-code origin "$ref" >/dev/null; then
             git fetch --depth=1 origin "$ref"
             lease=$(git rev-parse FETCH_HEAD)
-            test "$(git show FETCH_HEAD:apk.json | jq -r .code)" -lt "$(jq -r .code release-apk/apk.json)"
+            test "$(git show FETCH_HEAD:apk.json | jq -r '[.code, .recovery.code // 0] | max')" -lt "$(jq -r .code feed/apk.json)"
           fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          export GIT_INDEX_FILE="$RUNNER_TEMP/apk-index"
-          for name in "$file" apk.json; do
-            blob=$(git hash-object -w "release-apk/$name")
-            git update-index --add --cacheinfo "100644,$blob,$name"
-          done
-          # Keep only the newest APK, so the repository does not grow with each release.
-          commit=$(git commit-tree "$(git write-tree)" -m "DM APK $GITHUB_RUN_ID from $GITHUB_SHA")
-          git push --force-with-lease="$ref:$lease" origin "$commit:$ref"
-          echo "Install link: https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$CHANNEL/$file" >> "$GITHUB_STEP_SUMMARY"
+          git push --force-with-lease="$ref:$lease" origin "$COMMIT:$ref"
+          link=https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$CHANNEL
+          {
+            echo "Install link: $link/$(jq -r .file feed/apk.json)"
+            echo
+            echo "If the app cannot open at all: $link/Mage-Recovery.apk"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove the waiting rollback
+        if: always() && inputs.rollback != ''
+        run: git push origin --delete "refs/heads/$CHANNEL-next" || true
