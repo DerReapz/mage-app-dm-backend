@@ -138,7 +138,7 @@ export default function BattlemapLibraryModal({ sessionId, currentUrl, onClose, 
               Maps stored for this chronicle. Click <strong style={{ color: G.gold }}>Use</strong> to swap the active background.
             </div>
           </div>
-          <button onClick={onClose} style={{
+          <button data-back onClick={onClose} style={{
             fontFamily: 'Cinzel,serif', fontSize: 16, lineHeight: 1, color: G.goldDim,
             border: `1px solid ${G.gold}44`, borderRadius: 3, background: 'transparent',
             padding: '4px 10px', cursor: 'pointer', flexShrink: 0,
@@ -263,7 +263,7 @@ export default function BattlemapLibraryModal({ sessionId, currentUrl, onClose, 
               </div>
             </div>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 18 }}>
-              <button onClick={() => setConfirmDel(null)} style={{
+              <button data-back onClick={() => setConfirmDel(null)} style={{
                 fontFamily: 'Cinzel,serif', fontSize: 10, letterSpacing: '.12em',
                 border: `1px solid ${G.border}`, borderRadius: 3, background: 'transparent',
                 color: G.muted, padding: '8px 14px', cursor: 'pointer',
