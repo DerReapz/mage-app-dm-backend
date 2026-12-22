@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
 import { Card, Label, Toast } from './SharedUI.jsx';
+import { TypingStatus, useTypingLock } from './TypingStatus.jsx';
 import TrashedChaptersModal from './TrashedChaptersModal.jsx';
 
 const byPos = (a, b) =>
@@ -20,14 +21,13 @@ export default function StoryLogPanel({ sessionId }) {
   const [savedAt,  setSavedAt]  = useState(null);
   const [err,      setErr]      = useState('');
   const [renaming, setRenaming] = useState(false);
-  const [userId,   setUserId]   = useState(null);
+  const [user,     setUser]     = useState(null);
   const [showTrash, setShowTrash] = useState(false);
   const [trashTick, setTrashTick] = useState(0);
   const [toast,     setToast]     = useState('');
 
   const toast2 = (m) => { setToast(m); setTimeout(() => setToast(''), 3000); };
 
-  const editingRef   = useRef(false);
   const dirtyRef     = useRef(false);
   const lastEditRef  = useRef(0);
   const saveTimerRef = useRef(null);
@@ -38,7 +38,7 @@ export default function StoryLogPanel({ sessionId }) {
 
   const active = pages.find((p) => p.id === activeId) || null;
 
-  useEffect(() => { supabase.auth.getUser().then(({ data }) => setUserId(data?.user?.id || null)); }, []);
+  useEffect(() => { supabase.auth.getUser().then(({ data }) => setUser(data?.user || null)); }, []);
 
   const upsertPage = (row) => setPages((prev) => {
     const i = prev.findIndex((p) => p.id === row.id);
@@ -85,6 +85,15 @@ export default function StoryLogPanel({ sessionId }) {
     }, 700);
   };
 
+  // Two people started at once and this device gave way. Drop its unsaved
+  // keystrokes so they cannot overwrite the other person's text.
+  const typing = useTypingLock(sessionId, user, (pageId) => {
+    if (pageId !== activeIdRef.current) return;
+    clearTimeout(saveTimerRef.current);
+    pendingRef.current = null; dirtyRef.current = false; lastEditRef.current = 0;
+  });
+  const typist = activeId ? typing.holder(activeId) : null;
+
   // ── Load + subscribe ─────────────────────────────────────────────────
   useEffect(() => {
     let cancelled = false;
@@ -126,7 +135,9 @@ export default function StoryLogPanel({ sessionId }) {
             return;
           }
           if (row.id === activeIdRef.current) {
-            const idle = !editingRef.current && Date.now() - lastEditRef.current > 1500;
+            // A focused box still takes updates: while barred, it must show what the
+            // other person wrote before typing is allowed again.
+            const idle = Date.now() - lastEditRef.current > 1500;
             if (!idle || dirtyRef.current) {
               setPages((prev) => prev.map((p) =>
                 p.id === row.id ? { ...p, title: row.title, position: row.position } : p));
@@ -149,12 +160,13 @@ export default function StoryLogPanel({ sessionId }) {
   const selectPage = (id) => {
     if (id === activeId) return;
     flushSave();
-    editingRef.current = false; dirtyRef.current = false; lastEditRef.current = 0;
+    dirtyRef.current = false; lastEditRef.current = 0;
     setRenaming(false);
     setActiveId(id);
   };
 
   const onContentChange = (e) => {
+    if (activeId && !typing.typed(activeId)) return;
     const v = e.target.value;
     setPages((prev) => prev.map((p) => (p.id === activeId ? { ...p, content: v } : p)));
     if (activeId) scheduleSave(activeId, v);
@@ -296,13 +308,14 @@ export default function StoryLogPanel({ sessionId }) {
         </div>
       )}
 
+      {active && <div style={{ marginBottom: 6 }}><TypingStatus online={typing.online} holder={typist} /></div>}
       {active ? (
         <textarea
           key={active.id}
           value={active.content || ''}
           onChange={onContentChange}
-          onFocus={() => { editingRef.current = true; }}
-          onBlur={()  => { editingRef.current = false; }}
+          readOnly={!!typist}
+          aria-busy={!!typist}
           placeholder="Write the unfolding tale…"
           rows={14}
           style={{
