@@ -19,7 +19,7 @@ export function recordingView({ uid, list, phone, later }, native) {
     const notice = phone.silent && phone.state === 'on' ? 'No sound is reaching Mage. Another app may be using the microphone.'
       : !phone.online ? 'No connection. Speech stays on this phone until it returns.'
       : problemText(entry?.problem || phone.problem);
-    return { kind: phone.state, entry, notice, taught: !!me?.ready };
+    return { kind: phone.state, entry, notice, taught: !!me?.ready, unsure: !!me?.unsure };
   }
   if (entry && native && !later.includes(entry.id)) {
     const me = entry.people.find((p) => p.id === uid);
@@ -31,16 +31,17 @@ export function recordingView({ uid, list, phone, later }, native) {
   return { kind: 'none', entry, notice: '' };
 }
 
-const day = (at) => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+export const day = (at) => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 export const clock = (at) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 export const transcriptTitle = (t) => t.title || `${day(t.started_at)}, ${clock(t.started_at)}`;
 
-const inOrder = (a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : 1);
+const after = (a, b) => new Date(a.at) - new Date(b.at) || (a.id < b.id ? -1 : 1);
 export function mergeLines(lines, change) {
   const rest = lines.filter((l) => l.id !== change.id);
   if (change.gone) return rest.length === lines.length ? lines : rest;
-  const last = rest.at(-1);
-  return !last || inOrder(last, change) < 0 ? [...rest, change] : [...rest, change].sort(inOrder);
+  let place = rest.length; // new lines belong at or near the end
+  while (place && after(rest[place - 1], change) > 0) place--;
+  return [...rest.slice(0, place), change, ...rest.slice(place)];
 }
 
 // After reading everything again, lines that did not change stay the same

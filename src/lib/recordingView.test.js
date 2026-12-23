@@ -26,13 +26,20 @@ test('notices when this phone dropped out', () => {
 
 test('shows the most urgent notice', () => {
   const on = { state: 'on', transcript: 't', online: true };
-  assert.deepEqual(view([entry([me({ ready: true })])], on), { kind: 'on', entry: entry([me({ ready: true })]), notice: '', taught: true });
+  assert.deepEqual(view([entry([me({ ready: true })])], on), { kind: 'on', entry: entry([me({ ready: true })]), notice: '', taught: true, unsure: false });
   assert.match(view([entry([me()], { problem: 'balance' })], { ...on, silent: true, online: false }).notice, /No sound/);
   assert.match(view([entry([me()], { problem: 'balance' })], { ...on, online: false }).notice, /stays on this phone/);
   assert.match(view([entry([me()], { problem: 'balance' })], on).notice, /out of credit/);
   assert.match(view([entry([me()])], { ...on, problem: 'function' }).notice, /transcribe/);
   assert.equal(view([entry([me()])], { ...on, state: 'paused', silent: true }).notice, '');
   assert.equal(problemText('toString'), '');
+});
+
+test('knows a voice from before, unless it cannot tell which one it is', () => {
+  const on = { state: 'on', transcript: 't', online: true }, voice = (more) => { const { taught, unsure } = view([entry([me(more)])], on); return [taught, unsure]; };
+  assert.deepEqual(voice({ ready: true, unsure: false }), [true, false]);
+  assert.deepEqual(voice({ ready: false, unsure: true }), [false, true]);
+  assert.deepEqual(voice({ ready: false }), [false, false], 'before update 020');
 });
 
 test('says when the last lines are still being sent', () => {
@@ -49,6 +56,11 @@ test('late lines land in their place', () => {
   assert.equal(lines[1].text, 'new');
   assert.equal(mergeLines(lines, { id: 'elsewhere', gone: true }), lines);
   assert.deepEqual(mergeLines(lines, { id: 'b', gone: true }).map((l) => l.id), ['a', 'c']);
+  // Times that are written differently, and two lines from the same moment.
+  const at = (id, time) => ({ ...line(id, '05', 'A'), at: `2026-12-23T20:05:${time}` });
+  let quick = [];
+  for (const l of [at('g', '01.5+00:00'), at('e', '01+00:00'), at('f', '01.25Z'), at('d', '01.000+00:00')]) quick = mergeLines(quick, l);
+  assert.deepEqual(quick.map((l) => l.id), ['d', 'e', 'f', 'g']);
   // Reading everything again replaces only what changed.
   const again = keepLines(lines, [{ ...lines[0] }, { ...lines[1], name: 'C' }, line('d', '04', 'A')]);
   assert.equal(again[0], lines[0]);

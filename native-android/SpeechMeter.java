@@ -45,12 +45,6 @@ class SpeechMeter {
 
   private static float decibels(double power) { return (float) Math.max(-96, Math.min(0, 10 * Math.log10(power + 1e-10))); }
 
-  SpeechMeter copy() {
-    SpeechMeter copy = new SpeechMeter();
-    copy.level = level; copy.floor = floor; copy.tone = tone; copy.loud = loud;
-    return copy;
-  }
-
   // In semitones above 55 Hz, or null if there is no clear voice.
   static Float pitch(short[] pcm) {
     float[] x = new float[pcm.length / 2]; // 8 kHz is plenty

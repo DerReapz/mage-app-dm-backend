@@ -4,7 +4,7 @@ import { watchLoot } from './loot.js';
 import { recordingView } from './recordingView.js';
 
 // Recordings under way, and this phone's part in them. The Android side listens
-// and sends speech by itself. The database decides who spoke. See migration 019.
+// and sends speech by itself. The database decides who spoke. See migrations 019 and 020.
 // Keep this file identical in the player and DM apps.
 const Recorder = registerPlugin('Recorder');
 export const canRecord = () => Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('Recorder');
@@ -74,7 +74,10 @@ export async function joinRecording(id) {
     : 'Recording needs the microphone. Join again to allow it.');
   const pass = await rpc('join_transcript', { p_transcript: id });
   const phone = await Recorder.start({ url: supabase.supabaseUrl, key: supabase.supabaseKey, pass, transcript: id });
-  set({ phone, teaching: true, later: state.later.filter((x) => x !== id) });
+  // Whoever has read their lines before need not read them again.
+  const list = await rpc('my_transcripts').catch(() => state.list);
+  const known = list.find((t) => t.id === id)?.people.find((p) => p.id === state.uid)?.ready;
+  set({ phone, list, teaching: !known, later: state.later.filter((x) => x !== id) });
   refreshRecording();
 }
 
@@ -99,6 +102,11 @@ export async function teachVoice(on) {
   set({ phone: await Recorder.teach({ on }) });
   refreshRecording();
 }
+// When this account read the lines that Mage knows their voice by, or null.
+export async function myVoice() {
+  try { return await rpc('my_voice'); } catch (e) { if (transcriptsMissing(e)) return null; throw e; } // before update 020
+}
+export async function forgetVoice() { await rpc('forget_voice', { p_transcript: null }); refreshRecording(); }
 export const askLater = (id) => set({ later: [...state.later, id] });
 export const showTeaching = (teaching) => { set({ teaching }); if (teaching) refreshRecording(); };
 export const pollPhone = () => phoneStatus().catch(() => {});

@@ -19,7 +19,7 @@ import org.json.JSONObject;
 
 // Reports how loud the speech this phone heard was, learns which stretches are
 // its owner's, and sends only those. Everything else is deleted. Without a
-// connection it keeps both and catches up later. See migration 019.
+// connection it keeps both and catches up later. See migrations 019 and 020.
 // Keep this file identical in the player and DM apps.
 class SpeechSender {
   static class Refused extends IOException { Refused(String message) { super(message); } }
@@ -29,19 +29,19 @@ class SpeechSender {
     Answer(int status, String text, long asked, long came) { this.status = status; this.text = text; this.asked = asked; this.came = came; }
   }
   private static class Heard {
-    final long frame; final float level; final Float tone; final boolean own;
-    Heard(long frame, float level, Float tone, boolean own) { this.frame = frame; this.level = level; this.tone = tone; this.own = own; }
+    final long frame; final float level; final Float tone; final String sound; final boolean own;
+    Heard(long frame, float level, Float tone, String sound, boolean own) { this.frame = frame; this.level = level; this.tone = tone; this.sound = sound; this.own = own; }
   }
 
   final JSONObject job; // url, key, pass, transcript
   final SpeechStore store;
   private final ArrayDeque<Heard> heard = new ArrayDeque<>();
   private volatile List<JSONObject> spans = new ArrayList<>();
-  private volatile long offset, closest = 1000000, lastLoud, lastTick;
+  private volatile long offset, closest = 1000000, lastLoud, lastTick, again;
   private long uploadAfter, uploadWait, closed = -1; // each used by one thread only
   private int quick; // reports that follow at once, to set the clock well
   private volatile String state = "on";
-  private volatile long upto;
+  private volatile long upto, told; // measured, and reported
   private volatile float floor = -60;
   volatile boolean synced; // knows the server's time
   volatile boolean online = true, ended, finished;
@@ -57,11 +57,19 @@ class SpeechSender {
   long now() { return clock() + offset; }
   long frame() { return now() / 250; }
 
-  synchronized void add(long frame, SpeechMeter meter, boolean loud, boolean own) {
+  // `near` when this is speech, or right after it.
+  synchronized void add(long frame, SpeechMeter meter, String sound, boolean near, boolean own) {
     floor = meter.floor;
-    if (loud) { heard.add(new Heard(frame, meter.level, meter.tone, own)); lastLoud = clock(); }
+    if (near) { heard.add(new Heard(frame, meter.level, meter.tone, sound, own)); lastLoud = clock(); }
     while (heard.size() > 60000) heard.poll();
     upto = Math.max(upto, frame);
+    notifyAll();
+  }
+
+  // Until there may be something to do: a report, or a line to send.
+  synchronized void rest() {
+    long wait = again > 0 ? again - clock() : 500;
+    try { wait(Math.max(20, Math.min(500, wait))); } catch (InterruptedException e) { /* carry on */ }
   }
 
   void state(String value) {
@@ -74,12 +82,24 @@ class SpeechSender {
 
   int waiting() { return spans.size(); }
 
-  // Called every second or so. Reports often during speech and rarely in silence.
+  // Every second during speech, and every three seconds in silence. The server
+  // waits for the last phone before it decides who spoke, so all of them report at
+  // the same moments: right after a whole second of the server's time.
+  private boolean due(long time) {
+    boolean busy = time - lastLoud < 15000;
+    if (lastTick == 0 || again > 0 && time >= again) return true;
+    if (quick > 0) return time - lastTick >= 400;
+    int every = busy ? 4 : 12; // quarter seconds
+    return online && (upto + 1) / every > (told + 1) / every || time - lastTick >= (busy ? 3000 : 8000);
+  }
+
   void tick() throws IOException, JSONException {
     long time = clock();
-    if (time - lastTick < (quick > 0 ? 400 : time - lastLoud < 15000 ? 3000 : 8000)) return;
+    if (!due(time)) return;
     lastTick = time;
+    again = 0;
     quick--;
+    told = upto;
     String sending = state;
     // While paused there is nothing to wait for.
     long done = sending.equals("on") ? upto : Math.max(upto, frame());
@@ -89,19 +109,24 @@ class SpeechSender {
     int count = 0;
     synchronized (this) {
       JSONObject part = null;
+      StringBuilder sound = null;
       long previous = 0;
       for (Heard h : heard) {
         if (++count > 1200) { count--; break; } // the rest follows in the next report
         if (part == null || h.frame != previous + 1 || part.has("own") != h.own) {
+          if (part != null) part.put("s", sound);
           part = new JSONObject().put("f", h.frame).put("v", new JSONArray()).put("p", new JSONArray());
+          sound = new StringBuilder();
           if (h.own) part.put("own", true);
           levels.put(part);
         }
         part.getJSONArray("v").put(Math.round(h.level * 10) / 10.0);
         part.getJSONArray("p").put(h.tone == null ? JSONObject.NULL : Math.round(h.tone * 10) / 10.0);
+        sound.append(h.sound);
         previous = h.frame;
         last = h;
       }
+      if (part != null) part.put("s", sound);
     }
     boolean more = count < heard.size();
     if (more) { done = last.frame; lastTick = 0; }
@@ -114,7 +139,7 @@ class SpeechSender {
     long trip = reply.came - reply.asked;
     closest = Math.min(closest + 1, trip);
     if (trip <= closest + 10) offset = answer.getLong("now") + trip / 2 - reply.came;
-    if (!synced) { upto = frame() - 1; synced = true; quick = 4; }
+    if (!synced) { told = upto = frame() - 1; synced = true; quick = 4; }
     synchronized (this) { for (int i = 0; i < count; i++) heard.poll(); }
     online = true;
 
@@ -126,6 +151,8 @@ class SpeechSender {
       needed = Math.min(needed, list.getJSONObject(i).getLong("from") - 4);
     }
     spans = mine;
+    if (answer.optLong("wait") > 0) again = clock() + answer.getLong("wait");
+    if (!mine.isEmpty()) synchronized (this) { notifyAll(); }
     store.deleteBefore(needed);
     ended = answer.getString("status").equals("ended");
     if (ended || (sending.equals("left") && !more)) {
@@ -146,9 +173,10 @@ class SpeechSender {
       sent(span);
       return;
     }
-    // A quarter of a second more on both sides, so that no word loses its edge.
-    // Any longer, and the end of what someone else said comes along.
-    byte[] pcm = store.get(span.getLong("from") - 1, span.getLong("to") + 1);
+    // A quarter of a second more on both sides, so that no word loses its edge. Any
+    // longer, and the end of what someone else said comes along, so there is none on
+    // a side where someone else was speaking.
+    byte[] pcm = store.get(span.getLong("from") - span.optInt("head", 1), span.getLong("to") + span.optInt("tail", 1));
     byte[] audio = compress(pcm);
     boolean small = audio != null;
     Answer answer = open("/functions/v1/transcribe", small ? audio : wav(pcm), small ? "audio/mp4" : "audio/wav", span.getString("id"));

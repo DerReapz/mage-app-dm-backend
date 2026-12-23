@@ -1,4 +1,4 @@
--- Rules of migration 019. Disposable, empty database only. Rolls everything back.
+-- Rules of migration 019, which 020 keeps. Disposable, empty database only. Rolls everything back.
 \set ON_ERROR_STOP on
 begin;
 do $$ begin if exists(select from public.profiles) then raise exception 'Requires an empty database'; end if; end $$;
@@ -36,7 +36,7 @@ select pg_temp.fails(format('select end_transcript(%L)',(select x from v where k
 select pg_temp.fails('select * from transcript_members','permission denied%');
 select pg_temp.fails('select * from transcript_levels','permission denied%');
 select pg_temp.fails('insert into transcript_lines(transcript_id,name,at,text) values(gen_random_uuid(),''x'',now(),''x'')','permission denied%');
-select pg_temp.fails(format('select decide_speech(%L,1)',:'s'),'permission denied%');
+select pg_temp.fails(format('select decide_speech(%L,1,1)',:'s'),'permission denied%');
 select pg_temp.fails('select pass_holder(''x'')','permission denied%');
 
 -- The recorder has a pass and no account.
@@ -67,7 +67,7 @@ insert into v select 'd1',pg_temp.say('dm',160,pg_temp.lv(-51))#>>'{}'; insert i
 insert into v select 'd1b',pg_temp.say('dm',160,'[]')#>>'{}';
 reset role;
 do $$ begin
-  assert (select x::jsonb->'spans' from v where k='d1b')=(select jsonb_agg(jsonb_build_object('id',id,'from',from_f,'to',to_f)) from transcript_spans where phone='00000000-0000-4000-8000-00000000000a'),'one span for the DM, repeated until done';
+  assert (select x::jsonb->'spans' from v where k='d1b')=(select jsonb_agg(jsonb_build_object('id',id,'from',from_f,'to',to_f,'head',1,'tail',1)) from transcript_spans where phone='00000000-0000-4000-8000-00000000000a'),'one span for the DM, repeated until done';
   assert (select count(*)=2 and bool_and(speaker=phone and state='ready') from transcript_spans),'two spans';
   assert (select from_f-(select x::bigint from v where k='f') between 118 and 122 from transcript_spans where speaker='00000000-0000-4000-8000-00000000000b'),'right time';
 end $$;

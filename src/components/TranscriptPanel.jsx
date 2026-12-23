@@ -3,10 +3,10 @@ import { useTheme } from '../context/ThemeContext.jsx';
 import { Toast } from './SharedUI.jsx';
 import { RecButton, RecDialog, useRecording } from './RecordingBar.jsx';
 import { exportTranscript } from '../lib/chronicleExport.js';
-import { clock, groupLines, keepLines, mergeLines, problemText, transcriptTitle } from '../lib/recordingView.js';
+import { clock, day, groupLines, keepLines, mergeLines, problemText, transcriptTitle } from '../lib/recordingView.js';
 import {
-  assignLine, canRecord, currentView, deleteLine, deleteTranscript, editLine, endRecording, joinRecording, listTranscripts,
-  readLines, renameTranscript, speakers, startRecording, transcriptError, watchLines,
+  assignLine, canRecord, currentView, deleteLine, deleteTranscript, editLine, endRecording, forgetVoice, joinRecording, listTranscripts,
+  myVoice, readLines, renameTranscript, speakers, startRecording, transcriptError, watchLines,
 } from '../lib/transcripts.js';
 
 const COLOURS = ['#e0b341', '#5bb0e6', '#e0787d', '#6cc58b', '#b58be8', '#e8925a', '#5cc9c0', '#d98bc1'];
@@ -88,6 +88,7 @@ export default function TranscriptPanel({ sessionId, sessionName, isDM, userId }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
+  const [voice, setVoice] = useState(null); // when this account read the lines Mage knows them by
   const endRef = useRef(null);
   const live = recording.list.find((t) => t.session_id === sessionId);
   const view = currentView(recording);
@@ -101,6 +102,8 @@ export default function TranscriptPanel({ sessionId, sessionName, isDM, userId }
   // A recording that starts, ends or runs into a problem changes this list.
   useEffect(() => { reload(); }, [sessionId, live?.id, live?.problem, recording.error]);
   useEffect(() => { if (live) setChosen(live.id); }, [live?.id]);
+
+  useEffect(() => { myVoice().then(setVoice, () => {}); }, [userId, view.taught]);
 
   const refreshLines = useRef(() => {});
   useEffect(() => {
@@ -203,10 +206,20 @@ export default function TranscriptPanel({ sessionId, sessionName, isDM, userId }
           {loading ? 'Loading…' : active.id === live?.id ? 'Listening. Lines appear a few seconds after someone speaks.' : 'Nothing was said in this recording.'}
         </p>}
         {!!lines.length && (isDM || lines.some((l) => l.speaker === userId)) && <p style={{ color: G.muted, fontSize: 13, margin: '14px 0 0' }}>
-          {isDM ? 'Tap a line to correct it or change who spoke.' : 'Tap one of your own lines to correct or delete it.'}
+          {!isDM ? 'Tap one of your own lines to correct or delete it.' : active.id === live?.id
+            ? 'Tap a line to correct it or change who spoke. Names you change within a few minutes teach Mage who is who.' : 'Tap a line to correct it or change who spoke.'}
         </p>}
         <div ref={endRef} style={{ height: 1 }} />
       </>}
+      {voice && (
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', color: G.muted, fontSize: 13, borderTop: `1px solid ${G.goldFaint}`, marginTop: 14, paddingTop: 10 }}>
+          <span style={{ flex: '1 1 180px' }}>Mage knows your voice from the lines you read on {day(voice)}.</span>
+          <RecButton compact disabled={busy} onClick={() => {
+            if (window.confirm('Forget your voice? You will be asked to read the lines again the next time you record.'))
+              run(async () => { await forgetVoice(); setVoice(null); })();
+          }}>Forget my voice</RecButton>
+        </div>
+      )}
       {editing && <EditLine line={editing} isDM={isDM} sessionId={sessionId} onClose={() => setEditing(null)} onSaved={() => refreshLines.current()} />}
       <Toast msg={toast} />
     </div>
