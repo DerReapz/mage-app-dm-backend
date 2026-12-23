@@ -8,24 +8,26 @@ Everyone at the table joins on their own phone. Mage writes down who said what, 
 
 You need an OpenAI API account, which is separate from ChatGPT. Speech costs $0.0045 a minute, so four hours of non-stop talking costs about $1.10.
 
-1. **Database.** In the Supabase **SQL Editor**, run `migrations/019_transcripts.sql`. This read-only query then shows `true`:
+Do every Supabase step in the project the apps use. Its ID is `ivyhhqtonrakxuttmhed`, the first part of `VITE_SUPABASE_URL` in `.github/workflows/build-apk.yml`. The Supabase links below open that project.
+
+1. **Database.** In the [SQL Editor](https://supabase.com/dashboard/project/ivyhhqtonrakxuttmhed/sql/new), run `migrations/019_transcripts.sql`. This read-only query then shows `true`:
 
    ```sql
    select to_regprocedure('public.my_transcripts()') is not null as has_019;
    ```
 
 2. **OpenAI.** Buy credit on the [billing page](https://platform.openai.com/account/billing) (the minimum is $5), set a hard monthly limit on the [limits page](https://platform.openai.com/settings/organization/limits), and create a key on the [API keys page](https://platform.openai.com/settings/organization/api-keys).
-3. **Secret.** On the Supabase [Edge Function Secrets page](https://supabase.com/dashboard/project/_/functions/secrets), enter `OPENAI_API_KEY` as the key and your OpenAI key as the value, then **Save**. Never put it in an app, a repository or a chat.
-4. **Function.** In Supabase, open **Edge Functions**, then **Deploy a new function**, then **Via Editor**. Name it `transcribe`, replace the example code with [`functions/transcribe/index.ts`](functions/transcribe/index.ts), and choose **Deploy function**.
+3. **Secret.** On the Supabase [Edge Function Secrets page](https://supabase.com/dashboard/project/ivyhhqtonrakxuttmhed/functions/secrets), enter `OPENAI_API_KEY` as the key and your OpenAI key as the value, then **Save**. Never put it in an app, a repository or a chat.
+4. **Function.** Open [Edge Functions](https://supabase.com/dashboard/project/ivyhhqtonrakxuttmhed/functions), then **Deploy a new function**, then **Via Editor**. Name it `transcribe`, replace the example code with [`functions/transcribe/index.ts`](functions/transcribe/index.ts), and choose **Deploy function**.
 5. **JWT check.** Open the function's details and turn off JWT verification. A recording phone uses a pass for that one recording instead of an account, and the function checks it.
-6. **Test it.** Open `https://YOUR-PROJECT.supabase.co/functions/v1/transcribe` in a browser:
+6. **Test it.** Open [the function's address](https://ivyhhqtonrakxuttmhed.supabase.co/functions/v1/transcribe) in a browser:
 
    | You see | It means |
    | --- | --- |
-   | `{"ready":true}` | Everything is in place. |
+   | `{"ready":true}` | The function and its key are in place. The query in step 1 checks the database. |
    | `"missing":"OPENAI_API_KEY"` | The secret is missing or misspelt (step 3). |
    | an error with 401, or about authorization | JWT verification is still on (step 5). |
-   | an error with 404, or "not found" | The function has another name (step 4). |
+   | an error with 404, or "not found" | The function has another name or is in another project (step 4). If it is in another project, the database update and the secret probably are too. |
 
 A wrong key or empty balance shows in the apps during a recording. Speech waits on the phones until it is fixed.
 
