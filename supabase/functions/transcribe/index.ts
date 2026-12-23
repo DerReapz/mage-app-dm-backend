@@ -16,7 +16,7 @@ const TERMS = ["Storyteller", "Paradox", "Quintessence", "Arete", "Avatar", "Tel
 const reply = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
-export async function handle(request: Request): Promise<Response> {
+async function handle(request: Request): Promise<Response> {
   // Opening the function's address in a browser shows whether it is set up.
   if (request.method === "GET") return reply(200, Deno.env.get("OPENAI_API_KEY") ? { ready: true } : { ready: false, missing: "OPENAI_API_KEY" });
   if (request.method !== "POST") return reply(405, { error: "Use POST" });
@@ -76,4 +76,4 @@ async function transcribe(audio: ArrayBuffer, type: string, names: string[]) {
   return { text: null, problem: response.status === 401 || response.status === 403 ? "key" : "busy" };
 }
 
-if (import.meta.main) Deno.serve(handle);
+Deno.serve(handle);

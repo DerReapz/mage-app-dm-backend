@@ -1,5 +1,10 @@
 // deno test --allow-net=127.0.0.1 --allow-env supabase/functions/transcribe/index.test.ts
-import { handle } from "./index.ts";
+// The function serves as soon as it is loaded, so catch what it would serve.
+let handle!: (request: Request) => Promise<Response>;
+const { serve } = Deno;
+Deno.serve = ((served: typeof handle) => { handle = served; }) as unknown as typeof Deno.serve;
+await import("./index.ts");
+Deno.serve = serve;
 const equal = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw Error(`${JSON.stringify(a)} is not ${JSON.stringify(b)}`); };
 
 let allowed: unknown, service: () => Response, sent: FormData | null, calls: [string, Record<string, unknown>][], refuse = false, auth = "";
