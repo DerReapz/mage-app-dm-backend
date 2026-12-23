@@ -81,7 +81,9 @@ export async function joinRecording(id) {
 export async function startRecording(sessionId) {
   const { microphone } = await Recorder.allow();
   if (microphone !== 'granted') throw new Error('Recording needs the microphone. Allow it, then start again.');
-  await joinRecording(await rpc('start_transcript', { p_session: sessionId }));
+  const id = await rpc('start_transcript', { p_session: sessionId });
+  askLater(id); // whoever starts it need not be asked as well
+  await joinRecording(id);
 }
 
 export async function endRecording(id) {
@@ -95,6 +97,7 @@ export async function pausePhone(paused) { set({ phone: await Recorder.pause({ p
 export async function teachVoice(on) {
   if (on) await rpc('forget_voice', { p_transcript: state.phone.transcript });
   set({ phone: await Recorder.teach({ on }) });
+  refreshRecording();
 }
 export const askLater = (id) => set({ later: [...state.later, id] });
 export const showTeaching = (teaching) => { set({ teaching }); if (teaching) refreshRecording(); };

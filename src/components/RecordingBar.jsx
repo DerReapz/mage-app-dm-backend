@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import {
-  askLater, currentView, endRecording, joinRecording, pausePhone, pollPhone, recordingState, showTeaching,
+  askLater, currentView, endRecording, joinRecording, pausePhone, pollPhone, recordingState, refreshRecording, showTeaching,
   startRecordingFeed, stopPhone, subscribeRecording, teachVoice, transcriptError,
 } from '../lib/transcripts.js';
 
@@ -85,11 +85,20 @@ function Teach({ view, phone, uid }) {
   const { busy, error, run } = useAction();
   const people = view.entry?.people.filter((p) => p.state !== 'left') || [];
   const heard = Math.min(1, (phone.taught || 0) / ENOUGH);
+  const [read, setRead] = useState(false); // the lines, just now
+  const [failed, setFailed] = useState(false);
+  const learning = read && !view.taught && !failed;
   useEffect(() => { // show progress while reading
     if (!phone.teaching) return undefined;
     const timer = setInterval(pollPhone, 500);
     return () => clearInterval(timer);
   }, [phone.teaching]);
+  useEffect(() => { // the database needs a few seconds to hear from every phone
+    if (!learning) return undefined;
+    const timer = setInterval(refreshRecording, 2000), last = setTimeout(() => setFailed(true), 25000);
+    return () => { clearInterval(timer); clearTimeout(last); };
+  }, [learning]);
+  const start = run(async () => { setRead(false); setFailed(false); await teachVoice(true); });
   const close = run(async () => { if (phone.teaching) await teachVoice(false); showTeaching(false); });
   return (
     <RecDialog title="Teach the phones your voice" onClose={close}>
@@ -104,10 +113,13 @@ function Teach({ view, phone, uid }) {
           {people.map((p) => (
             <li key={p.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '4px 0', borderTop: `1px solid ${G.goldFaint}` }}>
               <span style={{ overflowWrap: 'anywhere' }}>{p.name}{p.id === uid ? ' (you)' : ''}</span>
-              <span style={{ color: p.ready ? G.teal : G.muted, whiteSpace: 'nowrap' }}>{p.ready ? '✓ Voice known' : p.live ? 'Joined' : 'Connecting…'}</span>
+              <span style={{ color: p.ready ? G.teal : G.muted, whiteSpace: 'nowrap' }}>{p.ready ? '✓ Voice known' : learning && p.id === uid ? 'Learning…' : p.live ? 'Joined' : 'Connecting…'}</span>
             </li>
           ))}
         </ul>
+        {failed && !view.taught && <p role="alert" style={{ color: G.red, margin: '12px 0 0' }}>{phone.online
+          ? 'Mage did not learn your voice. Read the lines again, a little louder, while everyone else is quiet.'
+          : 'No connection. Mage learns your voice once it returns.'}</p>}
       </> : <>
         <p style={{ margin: '0 0 8px' }}>Read these aloud in your normal voice, each to a different side of the table:</p>
         {LINES.map((line) => <p key={line} style={{ margin: '0 0 8px', fontSize: 18, color: G.gold }}>“{line}”</p>)}
@@ -120,11 +132,11 @@ function Teach({ view, phone, uid }) {
       {error && <p role="alert" style={{ color: G.red, margin: '12px 0 0' }}>{error}</p>}
       <div style={row}>
         {phone.teaching ? <>
-          <RecButton disabled={busy} onClick={run(() => teachVoice(true))}>Start again</RecButton>
-          <RecButton solid disabled={busy || heard < 1} onClick={run(() => teachVoice(false))}>Done</RecButton>
+          <RecButton disabled={busy} onClick={start}>Start again</RecButton>
+          <RecButton solid disabled={busy || heard < 1} onClick={run(async () => { await teachVoice(false); setRead(true); })}>Done</RecButton>
         </> : <>
-          <RecButton disabled={busy} onClick={close}>{view.taught ? 'Close' : 'Later'}</RecButton>
-          <RecButton solid disabled={busy || phone.state !== 'on'} onClick={run(() => teachVoice(true))}>{view.taught ? 'Read again' : 'Read aloud'}</RecButton>
+          <RecButton disabled={busy} onClick={close}>{view.taught || learning ? 'Close' : 'Later'}</RecButton>
+          <RecButton solid disabled={busy || learning || phone.state !== 'on'} onClick={start}>{view.taught ? 'Read again' : 'Read aloud'}</RecButton>
         </>}
       </div>
     </RecDialog>
