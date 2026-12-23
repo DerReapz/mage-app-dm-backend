@@ -158,7 +158,7 @@ export default function TranscriptPanel({ sessionId, sessionName, isDM, userId }
       </div>
       {isDM && !live && canRecord() && !list?.length && !recording.missing && (
         <p style={{ color: G.muted, margin: '0 0 10px' }}>
-          Each player joins on their own phone, and Mage writes down who says what. Everyone who talks needs a phone on the table.
+          Each player joins on their own phone, and Mage writes down who says what. Everyone who talks needs a phone on the table, and music has to be quiet.
           Before you start, tell everyone in the room that they will be recorded.
         </p>
       )}

@@ -114,7 +114,7 @@ class SpeechSender {
     long trip = reply.came - reply.asked;
     closest = Math.min(closest + 1, trip);
     if (trip <= closest + 10) offset = answer.getLong("now") + trip / 2 - reply.came;
-    if (!synced) { upto = frame(); synced = true; quick = 4; }
+    if (!synced) { upto = frame() - 1; synced = true; quick = 4; }
     synchronized (this) { for (int i = 0; i < count; i++) heard.poll(); }
     online = true;
 

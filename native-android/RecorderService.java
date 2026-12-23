@@ -334,10 +334,12 @@ public class RecorderService extends Service {
     // `now` is the server's time at the last of these samples.
     void hear(short[] pcm, long now) throws Exception {
       if (!to.sender.synced) return;
-      if (next < 0) { // starts with the next quarter second
-        next = Math.max(to.sender.closedFrame() + 1, (now + 249) / 250);
-        skip = (int) (next * 250 - now) * MS;
-        return;
+      if (next < 0) { // starts with the first quarter second it heard from the beginning
+        next = Math.max(to.sender.closedFrame() + 1, (now - 1) / 250);
+        filled = Math.max(0, (int) (now - next * 250) * MS);
+        skip = Math.max(0, (int) (next * 250 - now) * MS);
+        System.arraycopy(pcm, pcm.length - filled, frame, 0, filled);
+        if (filled < frame.length) return;
       }
       short[] full = frame;
       System.arraycopy(pcm, skip, full, filled, full.length - filled);

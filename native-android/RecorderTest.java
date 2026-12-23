@@ -318,7 +318,7 @@ public class RecorderTest {
       sender.time += random.nextInt(250);
       sender.report();
       RecorderService.Listener listener = new RecorderService.Listener(recorder(sender));
-      double at = sender.now(); // the server's time in the air
+      double at = sender.now(), began = at; // the server's time in the air
       long busy = 0;
       for (int i = 0; i < 2400; i++) { // ten minutes
         if (i == 1200) busy = (long) (at += 730) / 250; // the phone was too busy to listen for a moment
@@ -327,10 +327,10 @@ public class RecorderTest {
         for (int j = 0; j < pcm.length; j++, at += (1 + drift) / 16) pcm[j] = (short) ((long) (at / 250) % 7 == 3 ? 3000 * random.nextGaussian() : 10 * random.nextGaussian());
         listener.hear(pcm, Math.round(at) + random.nextInt(12));
       }
-      long first = levels.firstKey();
+      assertEquals("from the first whole quarter second", (long) Math.ceil(began / 250), (long) levels.firstKey());
       assertEquals("nearly all of them", 2400, levels.size(), 10);
       for (long frame : levels.keySet()) {
-        if (frame < first + 16 || frame >= busy - 2 && frame < busy + 16) continue; // finding its place
+        if (frame >= busy - 2 && frame < busy + 16) continue; // finding its place again
         // A quiet frame that is off by 40 ms has that much of a loud one in it.
         if (frame % 7 == 3) assertEquals(-21, levels.get(frame), 1);
         else assertTrue(drift + ": " + levels.get(frame) + " dB at " + frame % 7, levels.get(frame) < -29);
@@ -371,12 +371,12 @@ public class RecorderTest {
     sender.report();
     RecorderService.Listener listener = new RecorderService.Listener(recorder(sender));
     long first = sender.frame();
-    for (int i = 0; i < 17; i++) hear(listener, sender, voice(120, 0.1, i));
+    for (int i = 0; i < 16; i++) hear(listener, sender, voice(120, 0.1, i));
     JSONObject report = sender.report();
     JSONArray levels = report.getJSONArray("p_levels");
     assertEquals(1, levels.length());
     assertEquals("four seconds without a pause", 14, levels.getJSONObject(0).getJSONArray("v").length());
-    assertEquals(first + 1, levels.getJSONObject(0).getLong("f"));
+    assertEquals(first, levels.getJSONObject(0).getLong("f"));
     assertTrue("far above the noise", levels.getJSONObject(0).getJSONArray("v").getDouble(0) > report.getDouble("p_floor") + 20);
   }
 

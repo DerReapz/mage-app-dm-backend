@@ -38,6 +38,7 @@ For good results:
 - Everyone who talks needs a phone. Someone without one is usually credited to a neighbour.
 - Each phone lies on the table right in front of its owner and stays there. Phones pushed to the middle of the table get people mixed up far more often.
 - One person at a time teaches Mage their voice: three short lines, read from their own seat.
+- Music stays quiet. In tests, soft background music did no harm (99% of the words under the right name) and clearly audible music little (96%). Nearly as loud as talking, it was 83%, and louder than that, half or less.
 - If two people talk at once, often only one of them is written down.
 - Phones may lock and other apps may be open. If Android closes Mage, it starts listening again by itself. Where that isn't possible, a notification says "Mage stopped listening". Tap it to carry on.
 
