@@ -378,7 +378,8 @@ begin
         sd := spread+untaught/(1+learned[(p-1)*n+x]/2); v := obs[(i-1)*n+x]; e := heard[(p-1)*n+x]+s;
         -- A phone only reports what is 10 dB above its background noise.
         e := case when v is null then greatest(0,e-quiet[x]-9) else v-greatest(e,quiet[x]) end/sd;
-        c := c+least(e*e,16)+2*ln(sd);
+        -- One phone alone decides little, because it may be a moment early or late.
+        c := c+least(e*e,6)+2*ln(sd);
       end loop;
       if pitch[i] is not null then
         c := c+case when tone[p] is null then 1 else least(((pitch[i]-tone[p])/3.5)^2,3) end;
@@ -558,7 +559,8 @@ begin
     end if;
   end if;
 
-  return jsonb_build_object('now',floor(extract(epoch from clock_timestamp())*1000),'status',t.status,
+  -- Phones set their clocks by the middle of this call, so that waiting for others does not matter.
+  return jsonb_build_object('now',floor(extract(epoch from now()+(clock_timestamp()-now())/2)*1000),'status',t.status,
     'decided',g.decided,'end',last_f,'spans',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'from',from_f,'to',to_f) order by from_f),'[]')
       from (select * from public.transcript_spans where transcript_id=t.id and phone=m.player_id and state='ready'
         order by from_f limit 40) s));

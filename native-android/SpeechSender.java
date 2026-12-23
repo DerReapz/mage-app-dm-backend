@@ -1,5 +1,6 @@
 package __PACKAGE__;
 
+import android.os.SystemClock;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -24,7 +25,8 @@ class SpeechSender {
   static class Refused extends IOException { Refused(String message) { super(message); } }
   static class Answer {
     final int status; final String text;
-    Answer(int status, String text) { this.status = status; this.text = text; }
+    final long asked, came; // by this phone's clock
+    Answer(int status, String text, long asked, long came) { this.status = status; this.text = text; this.asked = asked; this.came = came; }
   }
   private static class Heard {
     final long frame; final float level; final Float tone; final boolean own;
@@ -37,6 +39,7 @@ class SpeechSender {
   private volatile List<JSONObject> spans = new ArrayList<>();
   private volatile long offset, closest = 1000000, lastLoud, lastTick;
   private long uploadAfter, uploadWait, closed = -1; // each used by one thread only
+  private int quick; // reports that follow at once, to set the clock well
   private volatile String state = "on";
   private volatile long upto;
   private volatile float floor = -60;
@@ -46,7 +49,9 @@ class SpeechSender {
 
   SpeechSender(JSONObject job, File folder) { this.job = job; store = new SpeechStore(folder); upto = frame(); }
 
-  protected long clock() { return System.currentTimeMillis(); }
+  // Unlike the time of day, this never jumps when Android corrects its clock.
+  private static final long STARTED = System.currentTimeMillis() - SystemClock.elapsedRealtime();
+  protected long clock() { return STARTED + SystemClock.elapsedRealtime(); }
 
   // The server's time, so that every phone counts the same frames.
   long now() { return clock() + offset; }
@@ -72,8 +77,9 @@ class SpeechSender {
   // Called every second or so. Reports often during speech and rarely in silence.
   void tick() throws IOException, JSONException {
     long time = clock();
-    if (time - lastTick < (time - lastLoud < 15000 ? 3000 : 8000)) return;
+    if (time - lastTick < (quick > 0 ? 400 : time - lastLoud < 15000 ? 3000 : 8000)) return;
     lastTick = time;
+    quick--;
     String sending = state;
     // While paused there is nothing to wait for.
     long done = sending.equals("on") ? upto : Math.max(upto, frame());
@@ -101,12 +107,14 @@ class SpeechSender {
     if (more) { done = last.frame; lastTick = 0; }
     JSONObject body = new JSONObject().put("p_pass", job.getString("pass")).put("p_state", more ? "on" : sending)
       .put("p_upto", done).put("p_floor", Math.round(floor * 10) / 10.0).put("p_levels", levels);
-    long asked = clock();
-    JSONObject answer = new JSONObject(request("/rest/v1/rpc/speech_tick", body.toString().getBytes(StandardCharsets.UTF_8), "application/json", null));
-    long trip = clock() - asked;
-    // The quickest answers give the best idea of the server's clock.
-    if (trip <= closest + 20) { offset = answer.getLong("now") + trip / 2 - clock(); closest = Math.min(closest, trip); }
-    if (!synced) { upto = frame(); synced = true; }
+    Answer reply = request("/rest/v1/rpc/speech_tick", body);
+    JSONObject answer = new JSONObject(reply.text);
+    // The quickest answers give the best idea of the server's clock. What counts
+    // as quick grows slowly, because clocks drift and connections change.
+    long trip = reply.came - reply.asked;
+    closest = Math.min(closest + 1, trip);
+    if (trip <= closest + 10) offset = answer.getLong("now") + trip / 2 - reply.came;
+    if (!synced) { upto = frame(); synced = true; quick = 4; }
     synchronized (this) { for (int i = 0; i < count; i++) heard.poll(); }
     online = true;
 
@@ -134,12 +142,13 @@ class SpeechSender {
     uploadWait = Math.min(Math.max(uploadWait * 2, 2000), 120000);
     uploadAfter = clock() + uploadWait; // unless this works
     if (!store.has(span.getLong("from"), span.getLong("to"))) { // lost with an earlier run of the app
-      request("/rest/v1/rpc/speech_save", new JSONObject().put("p_pass", job.getString("pass")).put("p_span", span.getString("id"))
-        .put("p_text", "").toString().getBytes(StandardCharsets.UTF_8), "application/json", null);
+      request("/rest/v1/rpc/speech_save", new JSONObject().put("p_pass", job.getString("pass")).put("p_span", span.getString("id")).put("p_text", ""));
       sent(span);
       return;
     }
-    byte[] pcm = store.get(span.getLong("from") - 2, span.getLong("to") + 2);
+    // A quarter of a second more on both sides, so that no word loses its edge.
+    // Any longer, and the end of what someone else said comes along.
+    byte[] pcm = store.get(span.getLong("from") - 1, span.getLong("to") + 1);
     byte[] audio = compress(pcm);
     boolean small = audio != null;
     Answer answer = open("/functions/v1/transcribe", small ? audio : wav(pcm), small ? "audio/mp4" : "audio/wav", span.getString("id"));
@@ -161,9 +170,9 @@ class SpeechSender {
 
   protected byte[] compress(byte[] pcm) { return SpeechEncoder.m4a(pcm, store.folder); }
 
-  private String request(String path, byte[] body, String type, String span) throws IOException {
-    Answer answer = open(path, body, type, span);
-    if (answer.status == 200 || answer.status == 204) return answer.text;
+  private Answer request(String path, JSONObject body) throws IOException {
+    Answer answer = open(path, body.toString().getBytes(StandardCharsets.UTF_8), "application/json", null);
+    if (answer.status == 200 || answer.status == 204) return answer;
     if (answer.text.contains("\"28000\"")) throw new Refused("pass");
     throw new IOException("Server answered " + answer.status);
   }
@@ -183,14 +192,17 @@ class SpeechSender {
         conn.setRequestProperty("x-mage-pass", job.optString("pass"));
         conn.setRequestProperty("x-mage-span", span);
       }
+      conn.connect();
+      long asked = clock(); // finding the server is not part of the round trip
       conn.getOutputStream().write(body);
       int status = conn.getResponseCode();
+      long came = clock();
       ByteArrayOutputStream text = new ByteArrayOutputStream();
       try (InputStream in = status < 400 ? conn.getInputStream() : conn.getErrorStream()) {
         byte[] buffer = new byte[8192];
         for (int n; in != null && text.size() < 1000000 && (n = in.read(buffer)) != -1;) text.write(buffer, 0, n);
       }
-      return new Answer(status, text.toString("UTF-8"));
+      return new Answer(status, text.toString("UTF-8"), asked, came);
     } finally { conn.disconnect(); }
   }
 

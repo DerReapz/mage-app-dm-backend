@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import java.util.TreeMap;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Before;
@@ -124,7 +125,7 @@ public class RecorderTest {
   }
 
   private static class Fake extends SpeechSender {
-    long time = 1_700_000_000_000L, ahead = 60_000;
+    long time = 1_700_000_000_000L, ahead = 60_000, there, back; // of a round trip
     final List<String> calls = new ArrayList<>();
     final List<byte[]> sent = new ArrayList<>();
     JSONObject last;
@@ -138,11 +139,13 @@ public class RecorderTest {
     @Override protected Answer open(String path, byte[] body, String type, String span) throws IOException {
       if (code == 0) throw new IOException("offline");
       calls.add(path.substring(path.lastIndexOf('/') + 1));
-      if (span != null) { sent.add(body); return new Answer(uploadCode, upload); }
+      if (span != null) { sent.add(body); return new Answer(uploadCode, upload, time, time); }
       try { last = new JSONObject(new String(body)); } catch (Exception e) { throw new IOException(e); }
-      if (path.endsWith("speech_save")) return new Answer(204, "");
-      return new Answer(code, code == 200 ? "{\"now\":" + (time + ahead) + ",\"status\":\"" + status + "\",\"decided\":" + decided
-        + ",\"end\":" + (decided + (status.equals("ended") ? 0 : 6)) + ",\"spans\":" + spans + "}" : "{\"code\":\"28000\"}");
+      if (path.endsWith("speech_save")) return new Answer(204, "", time, time);
+      long asked = time, now = asked + there + ahead;
+      time += there + back;
+      return new Answer(code, code == 200 ? "{\"now\":" + now + ",\"status\":\"" + status + "\",\"decided\":" + decided
+        + ",\"end\":" + (decided + (status.equals("ended") ? 0 : 6)) + ",\"spans\":" + spans + "}" : "{\"code\":\"28000\"}", asked, time);
     }
     void hear(int frames, boolean own) {
       SpeechMeter meter = new SpeechMeter();
@@ -164,6 +167,7 @@ public class RecorderTest {
     assertFalse(levels.getJSONObject(1).has("own"));
     assertEquals(levels.getJSONObject(0).getLong("f") + 8, levels.getJSONObject(1).getLong("f"));
     assertEquals("each frame is reported once", 0, sender.report().getJSONArray("p_levels").length());
+    for (int i = 0; i < 4; i++) sender.report();
     int before = sender.calls.size();
     sender.time += 4000;
     sender.tick();
@@ -202,7 +206,7 @@ public class RecorderTest {
     assertTrue("needed audio stays", sender.store.has(at + 50, at + 60));
     sender.upload();
     assertEquals(1, sender.sent.size());
-    assertEquals(44 + 15 * 8000, sender.sent.get(0).length);
+    assertEquals("eleven frames and one on each side", 44 + 13 * 8000, sender.sent.get(0).length);
     assertEquals("RIFF", new String(Arrays.copyOf(sender.sent.get(0), 4)));
     assertEquals(0, sender.waiting());
     sender.spans = new JSONArray();
@@ -272,13 +276,75 @@ public class RecorderTest {
     sender.report();
   }
 
+  // The next quarter second of sound, on a phone that is already in step.
+  private static void hear(RecorderService.Listener listener, Fake sender, short[] pcm) throws Exception {
+    assertEquals(pcm.length, listener.wanted());
+    sender.time += 250;
+    listener.hear(pcm, sender.now());
+  }
+
+  @Test public void setsItsClockByTheQuickestAnswers() throws Exception {
+    Fake sender = new Fake();
+    sender.there = 500; // the first answer is slow, and slower one way than the other
+    sender.back = 100;
+    sender.report();
+    assertEquals(200, Math.abs(sender.now() - sender.time - sender.ahead));
+    sender.there = 40;
+    sender.back = 30;
+    int before = sender.calls.size();
+    for (int i = 0; i < 8; i++) { sender.time += 500; sender.tick(); }
+    assertEquals("asks again at once, but not for ever", before + 4, sender.calls.size());
+    assertEquals(sender.time + sender.ahead, sender.now(), 5);
+    sender.there = 400;
+    sender.report();
+    assertEquals("ignores slow answers", sender.time + sender.ahead, sender.now(), 5);
+    sender.there = 90; // on another network, while the clocks drift apart
+    sender.back = 80;
+    sender.ahead += 120;
+    for (int i = 0; i < 120; i++) sender.report();
+    assertEquals("but not for ever", sender.time + sender.ahead, sender.now(), 5);
+  }
+
+  // Phones are only comparable if their quarter seconds are the same ones.
+  @Test public void cutsSoundAtTheSameMomentsOnEveryPhone() throws Exception {
+    for (double drift : new double[] { -0.0003, 0, 0.0003 }) {
+      TreeMap<Long, Float> levels = new TreeMap<>();
+      Fake sender = new Fake() {
+        @Override synchronized void add(long frame, SpeechMeter meter, boolean loud, boolean own) {
+          assertNull("each frame is used once", levels.put(frame, meter.level));
+          super.add(frame, meter, loud, own);
+        }
+      };
+      sender.time += random.nextInt(250);
+      sender.report();
+      RecorderService.Listener listener = new RecorderService.Listener(recorder(sender));
+      double at = sender.now(); // the server's time in the air
+      long busy = 0;
+      for (int i = 0; i < 2400; i++) { // ten minutes
+        if (i == 1200) busy = (long) (at += 730) / 250; // the phone was too busy to listen for a moment
+        short[] pcm = new short[listener.wanted()];
+        // Every seventh quarter second is loud.
+        for (int j = 0; j < pcm.length; j++, at += (1 + drift) / 16) pcm[j] = (short) ((long) (at / 250) % 7 == 3 ? 3000 * random.nextGaussian() : 10 * random.nextGaussian());
+        listener.hear(pcm, Math.round(at) + random.nextInt(12));
+      }
+      long first = levels.firstKey();
+      assertEquals("nearly all of them", 2400, levels.size(), 10);
+      for (long frame : levels.keySet()) {
+        if (frame < first + 16 || frame >= busy - 2 && frame < busy + 16) continue; // finding its place
+        // A quiet frame that is off by 40 ms has that much of a loud one in it.
+        if (frame % 7 == 3) assertEquals(-21, levels.get(frame), 1);
+        else assertTrue(drift + ": " + levels.get(frame) + " dB at " + frame % 7, levels.get(frame) < -29);
+      }
+    }
+  }
+
   @Test public void waitsForTheServersTime() throws Exception {
     Fake sender = new Fake();
     sender.ahead = -90000; // this phone's clock is fast
     RecorderService.Listener listener = new RecorderService.Listener(new RecorderService.Recorder(RuntimeEnvironment.getApplication(), sender));
-    for (int i = 0; i < 20; i++) { sender.time += 250; listener.frame(voice(120, 0.1, i), sender.now()); }
+    for (int i = 0; i < 20; i++) hear(listener, sender, voice(120, 0.1, i));
     assertEquals(0, sender.report().getJSONArray("p_levels").length());
-    for (int i = 0; i < 20; i++) { sender.time += 250; listener.frame(voice(i > 9 ? 120 : 0, 0.1, i), sender.now()); }
+    for (int i = 0; i < 20; i++) hear(listener, sender, voice(i > 9 ? 120 : 0, 0.1, i));
     long first = sender.report().getJSONArray("p_levels").getJSONObject(0).getLong("f");
     assertTrue(first < sender.frame() && first > sender.frame() - 60);
   }
@@ -289,15 +355,15 @@ public class RecorderTest {
     RecorderService.Recorder recorder = new RecorderService.Recorder(RuntimeEnvironment.getApplication(), sender);
     RecorderService.Listener listener = new RecorderService.Listener(recorder);
     long first = sender.frame();
-    for (int i = 0; i < 60; i++) { sender.time += 250; listener.frame(voice(i >= 30 && i < 34 ? 120 : 0, 0.1, i), sender.now()); }
+    for (int i = 0; i < 60; i++) hear(listener, sender, voice(i >= 30 && i < 34 ? 120 : 0, 0.1, i));
     JSONArray levels = sender.report().getJSONArray("p_levels");
     assertEquals(1, levels.length());
     assertEquals("four frames and two on each side", 8, levels.getJSONObject(0).getJSONArray("v").length(), 1);
-    assertEquals(first + 28, levels.getJSONObject(0).getLong("f"), 1);
-    // The microphone runs slow by two seconds, and the numbering catches up.
+    assertEquals(first + 28, levels.getJSONObject(0).getLong("f"));
+    // Two seconds of sound are lost, and the numbering catches up.
     sender.time += 2000;
-    for (int i = 0; i < 80; i++) { sender.time += 250; listener.frame(voice(0, 0, i), sender.now()); }
-    assertEquals(sender.frame(), sender.closedFrame(), 5);
+    for (int i = 0; i < 20; i++) hear(listener, sender, voice(0, 0, i));
+    assertEquals("the last one but two", sender.frame() - 3, sender.closedFrame());
   }
 
   @Test public void hearsSpeechFromTheFirstMoment() throws Exception {
@@ -305,12 +371,12 @@ public class RecorderTest {
     sender.report();
     RecorderService.Listener listener = new RecorderService.Listener(recorder(sender));
     long first = sender.frame();
-    for (int i = 0; i < 16; i++) { sender.time += 250; listener.frame(voice(120, 0.1, i), sender.now()); }
+    for (int i = 0; i < 17; i++) hear(listener, sender, voice(120, 0.1, i));
     JSONObject report = sender.report();
     JSONArray levels = report.getJSONArray("p_levels");
     assertEquals(1, levels.length());
     assertEquals("four seconds without a pause", 14, levels.getJSONObject(0).getJSONArray("v").length());
-    assertEquals(first, levels.getJSONObject(0).getLong("f"), 1);
+    assertEquals(first + 1, levels.getJSONObject(0).getLong("f"));
     assertTrue("far above the noise", levels.getJSONObject(0).getJSONArray("v").getDouble(0) > report.getDouble("p_floor") + 20);
   }
 
@@ -324,7 +390,7 @@ public class RecorderTest {
     RecorderService.Recorder recorder = recorder(sender);
     recorder.teach(true);
     RecorderService.Listener listener = new RecorderService.Listener(recorder);
-    for (int i = 0; i < 250; i++) { sender.time += 250; listener.frame(voice(i % 4 == 3 ? 0 : 120, 0.1, i), sender.now()); }
+    for (int i = 0; i < 250; i++) hear(listener, sender, voice(i % 4 == 3 ? 0 : 120, 0.1, i));
     assertFalse(recorder.teaching);
     assertTrue("" + recorder.taught, recorder.taught > 150);
   }

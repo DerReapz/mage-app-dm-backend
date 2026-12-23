@@ -23,6 +23,13 @@ try {
   await q("update transcripts set started_at=started_at-interval '20 minutes' where id=$1", [id]);
   const start = Number((await q('update transcript_progress set decided=speech_frame((select started_at from transcripts where id=$1)) where transcript_id=$1 returning decided', [id]))[0].decided) + 4;
   await q('update transcript_members set upto=$1', [start]);
+  // Phones set their clocks by the answer, however long it waited for another phone.
+  const other = await pool.connect();
+  await other.query('begin'); await other.query('select from transcripts where id=$1 for update', [id]);
+  const asked = Date.now(), answer = q("select speech_tick($1,'on',$2,-65,'[]') r", [passes[0], start]);
+  await new Promise((done) => setTimeout(done, 500)); await other.query('commit'); other.release();
+  const off = (await answer)[0].r.now - (asked + Date.now()) / 2;
+  assert.ok(Math.abs(off) < 50, `the server's time is ${off} ms off`);
   const sent = new Map();
   for (let turn = 0; turn < 60; turn++) {
     const who = turn < 6 ? turn : Math.floor(Math.random() * 6), at = start + turn * 30;

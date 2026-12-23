@@ -1,6 +1,7 @@
 package __PACKAGE__;
 
 import android.Manifest;
+import android.annotation.TargetApi;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -13,6 +14,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
+import android.media.AudioTimestamp;
 import android.media.MediaRecorder;
 import android.media.audiofx.AutomaticGainControl;
 import android.os.Build;
@@ -282,42 +284,82 @@ public class RecorderService extends Service {
     private static void pause() { try { Thread.sleep(500); } catch (InterruptedException e) { /* carry on */ } }
   }
 
-  // Cuts the microphone's sound into quarter seconds of the server's clock.
+  // Cuts the microphone's sound into quarter seconds, at the same moments on every
+  // phone. A tenth of a second apart does no harm, but with a quarter of a second
+  // one word in nine ends up under two names.
   static class Listener {
+    private static final int MS = SpeechMeter.RATE / 1000; // samples
     private final Recorder to;
     private final SpeechMeter meter = new SpeechMeter();
     private final short[][] sound = new short[5][];
     private final SpeechMeter[] measured = new SpeechMeter[5];
     private final boolean[] own = new boolean[5];
+    private final long[] number = new long[5];
+    private short[] frame = new short[SpeechMeter.FRAME]; // being filled
+    private int filled, skip; // samples it already has, and samples to drop first
     private long next = -1, late = Long.MAX_VALUE;
     private int checked;
 
     Listener(Recorder to) { this.to = to; }
 
     void run(AudioRecord mic) throws Exception {
-      while (!to.stopped && !to.paused) {
-        short[] pcm = new short[SpeechMeter.FRAME];
+      long heard = 0, delay = 40; // milliseconds until sound gets here, unless Android knows better
+      boolean known = false;
+      for (int reads = 0; !to.stopped && !to.paused; reads++) {
+        short[] pcm = new short[wanted()];
         for (int at = 0; at < pcm.length;) {
           int n = mic.read(pcm, at, pcm.length - at);
           if (n <= 0) throw new IllegalStateException("microphone");
           at += n;
         }
         to.failures = 0;
-        frame(pcm, to.sender.now());
+        heard += pcm.length;
+        long age = reads < 12 && Build.VERSION.SDK_INT >= 24 ? age(mic, heard) : -1;
+        if (age >= 0 && age < (known ? delay : 250)) { delay = age; known = true; }
+        hear(pcm, to.sender.now() - delay);
       }
     }
 
-    // `end` is the server's time as the last sample arrived.
-    void frame(short[] pcm, long end) throws Exception {
+    // How many milliseconds ago the last of these samples was in the air.
+    @TargetApi(24)
+    private static long age(AudioRecord mic, long heard) {
+      AudioTimestamp known = new AudioTimestamp();
+      if (mic.getTimestamp(known, AudioTimestamp.TIMEBASE_MONOTONIC) != AudioRecord.SUCCESS) return -1;
+      return (System.nanoTime() - known.nanoTime) / 1000000 - (heard - known.framePosition) / MS;
+    }
+
+    // Samples up to the end of this quarter second.
+    int wanted() { return skip + frame.length - filled; }
+
+    // `now` is the server's time at the last of these samples.
+    void hear(short[] pcm, long now) throws Exception {
       if (!to.sender.synced) return;
-      if (next < 0) next = end / 250 - 1;
-      // The microphone's clock drifts, and the server's time becomes better known.
-      late = Math.min(late, end - (next + 1) * 250);
-      if (++checked == 40 || late < -250) {
-        if (late > 500 || late < -250) next = Math.max(to.sender.closedFrame() + 3, end / 250 - 1);
-        checked = 0;
-        late = Long.MAX_VALUE;
+      if (next < 0) { // starts with the next quarter second
+        next = Math.max(to.sender.closedFrame() + 1, (now + 249) / 250);
+        skip = (int) (next * 250 - now) * MS;
+        return;
       }
+      short[] full = frame;
+      System.arraycopy(pcm, skip, full, filled, full.length - filled);
+      frame = new short[full.length];
+      filled = skip = 0;
+      late = Math.min(late, now - (next + 1) * 250);
+      measure(full);
+      // The microphone's clock drifts, and the server's time becomes better known.
+      if (++checked < 12) return;
+      if (late > 60) { // some sound was lost
+        long lost = (late + 249) / 250;
+        next += lost;
+        skip = (int) (lost * 250 - late) * MS;
+      } else if (late > 20) { // hears the end of it twice
+        filled = (int) late * MS;
+        System.arraycopy(full, full.length - filled, frame, 0, filled);
+      } else if (late < -20) skip = (int) Math.min(-late, 1000) * MS;
+      checked = 0;
+      late = Long.MAX_VALUE;
+    }
+
+    private void measure(short[] pcm) {
       meter.measure(pcm);
       to.level = meter.level;
       to.silent = meter.level <= -95 ? to.silent + 1 : 0;
@@ -326,15 +368,14 @@ public class RecorderService extends Service {
         if (++to.lesson > 240) { to.teach(false); changed.run(); } // forgotten after a minute
       }
       // Half a second on both sides of speech is kept as well.
-      for (int i = 0; i < 4; i++) { sound[i] = sound[i + 1]; measured[i] = measured[i + 1]; own[i] = own[i + 1]; }
-      sound[4] = pcm; own[4] = to.teaching; measured[4] = meter.copy();
-      long middle = next++ - 2;
+      for (int i = 0; i < 4; i++) { sound[i] = sound[i + 1]; measured[i] = measured[i + 1]; own[i] = own[i + 1]; number[i] = number[i + 1]; }
+      sound[4] = pcm; own[4] = to.teaching; measured[4] = meter.copy(); number[4] = next++;
       if (sound[2] == null) return;
       boolean loud = false;
       for (SpeechMeter m : measured) loud |= m != null && m.loud;
-      if (loud) try { to.sender.store.put(middle, sound[2]); }
+      if (loud) try { to.sender.store.put(number[2], sound[2]); }
       catch (IOException e) { to.sender.problem = "space"; }
-      to.sender.add(middle, measured[2], loud, own[2]);
+      to.sender.add(number[2], measured[2], loud, own[2]);
     }
   }
 }

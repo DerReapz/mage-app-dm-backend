@@ -46,6 +46,7 @@ For good results:
 Every phone hears everyone, so the database compares them. Times count in frames of a quarter of a second.
 
 - While it hears speech, a phone reports how loud each frame was and the pitch of the voice (`speech_tick`). It sends no sound at this point.
+- Phones set their clocks by the database's, so that a frame is the same moment on all of them. Phones a quarter of a second apart would put one word in nine under two names.
 - Teaching gives a pattern for each person: how loud their voice is on every phone, and its pitch.
 - `decide_speech` waits for every phone that was in touch during the last 20 seconds. It then picks the person whose pattern fits each frame best, also looking at the frames before and after. A poor fit becomes "Unknown speaker".
 - Only one phone, normally the speaker's own, sends the sound. The function `transcribe` passes it to OpenAI's `gpt-transcribe`, with character names and Mage terms as hints, and saves the line.
@@ -56,23 +57,25 @@ The share of speech credited to the right person, out of what was said by one pe
 | Made-up tables (`node tests/speech-match.mjs`) | Right |
 | --- | --- |
 | 3, 4 or 6 people | 99%, 97%, 95% |
-| Phones moved halfway through | 90% |
+| Phones moved halfway through | 92% |
 | Echoing room | 83% |
 | Loud background | 83% |
-| Phones far from their owners | 70% |
-| Nobody taught their voice | 55% |
+| Phones far from their owners | 71% |
+| Nobody taught their voice | 54% |
 
-| Real voices, 5 to 7 people | Right |
-| --- | --- |
-| Phones in front of their owners | 96% to 97% |
-| Some microphones far more sensitive than others | 94% |
-| Phones moved halfway through | 91% |
-| People leaning and turning a lot | 89% |
-| Loud background | 86% |
-| Echoing room | 80% |
-| Phones in the middle of the table | 78% |
+| Real voices, 5 to 7 people | Taking turns | Busy meeting |
+| --- | --- | --- |
+| Phones in front of their owners | 98% | 96% |
+| Some microphones far more sensitive than others | 96% | 93% |
+| Loud background | 96% | 85% |
+| Phones moved halfway through | 96% | 90% |
+| People leaning and turning a lot | 92% | 88% |
+| Echoing room | 92% | 77% |
+| Phones in the middle of the table | 81% | 75% |
 
-The real voices are five recorded meetings from Microsoft's [NOTSOFAR-1](https://huggingface.co/datasets/microsoft/NOTSOFAR), played through simulated phones. When people in them talk at once, less than half of the words get the right name.
+The real voices are five recorded meetings from Microsoft's [NOTSOFAR-1](https://huggingface.co/datasets/microsoft/NOTSOFAR), played through simulated phones with clocks up to 40 ms wrong and the apps' own listening code. The last column is the meetings as they were recorded. For the middle column the same sentences were put in a new order, with one storyteller and little interrupting, as at a game table.
+
+Between 1% and 6% of the words appear under two names. When people in the meetings talk at once, half of the words at best get the right name.
 
 A real table will differ. The DM can change who said a line with two taps.
 
