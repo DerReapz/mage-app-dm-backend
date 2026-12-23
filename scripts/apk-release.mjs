@@ -3,7 +3,7 @@
 //   package <apk> <name> <out>   checks the signature and describes the APK in <out>/apk.json
 // Run it inside a checkout of the version being built, which can be older than this
 // file. CODE is the Android version code and SOURCE the commit of that checkout.
-// Channel is also the name of the update branch.
+// Channel is also the name of the update tag.
 // Keep this file identical in the player and DM apps.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';

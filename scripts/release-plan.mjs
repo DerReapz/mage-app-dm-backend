@@ -1,6 +1,6 @@
 // Decides what an APK release builds, and which older version it can go back to.
 //   plan                       prints the plan and writes it to GITHUB_OUTPUT
-//   combine <dir> <out>        joins the built APKs into the files for the update branch
+//   combine <dir> <out>        joins the built APKs into the files for the update tag
 //   pair <out>                 waits until the other app is ready for the same rollback
 // apk.json    the live release; `recovery` is the version before it, rebuilt with
 //             the next version code; phones below `minimum` must update
@@ -54,13 +54,16 @@ export function partnerReady({ version, now, next, live }) {
 }
 
 const PLAYER = 'self-attempt-maging-app', DM = 'mage-app-dm-backend';
-export const partners = (channel) => (channel === 'mage-dm-staging-apk'
-  ? [{ repo: PLAYER, channel: 'mage-player-staging-apk' }, { repo: PLAYER, channel: 'mage-player-public-apk', optional: true }]
-  : [{ repo: DM, channel: 'mage-dm-staging-apk' }]);
+// The full apps (public) pair with each other, and so do the test apps (staging).
+export const partner = (channel) => (channel.startsWith('mage-dm-')
+  ? { repo: PLAYER, channel: channel.replace('mage-dm-', 'mage-player-') }
+  : { repo: DM, channel: channel.replace('mage-player-', 'mage-dm-') });
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 const attempt = (fn) => { try { return fn(); } catch { return null; } };
-const onBranch = (branch, file) => attempt(() => JSON.parse(git('show', `refs/remotes/origin/${branch}:${file}`)));
+// The update files are on a tag. Before 2.3.6 they were on a branch of the same name.
+const published = (channel, file) => ['refs/tags', 'refs/remotes/origin'].reduce((found, refs) =>
+  found || attempt(() => JSON.parse(git('show', `${refs}/${channel}:${file}`))), null);
 const minutes = () => Math.floor(Date.now() / 60000);
 
 function newestWeb(branch, live) {
@@ -89,11 +92,11 @@ async function remote(repo, branch, file) {
 async function main([command, ...args]) {
   const { CHANNEL: channel, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary } = process.env;
   if (command === 'plan') {
-    const live = onBranch(channel, 'apk.json');
+    const live = published(channel, 'apk.json');
     const marker = process.env.MARKER ? readFileSync(process.env.MARKER, 'utf8') : '';
     const result = plan({
       sha: process.env.GITHUB_SHA, version: JSON.parse(readFileSync('package.json')).version, code: minutes(),
-      run: Number(process.env.GITHUB_RUN_ID), live, history: onBranch(channel, 'releases.json') || [],
+      run: Number(process.env.GITHUB_RUN_ID), live, history: published(channel, 'releases.json') || [],
       web: newestWeb(process.env.WEB, live), rollback: process.env.ROLLBACK?.trim(),
       recover: marker.match(/^recovery (\S+)$/m)?.[1],
     });
@@ -116,22 +119,15 @@ async function main([command, ...args]) {
     writeFileSync(join(out, 'releases.json'), JSON.stringify(files.releases) + '\n');
   } else if (command === 'pair') {
     const mine = JSON.parse(readFileSync(join(args[0], 'apk.json')));
-    const others = [];
-    for (const p of partners(channel)) {
-      const past = p.optional && await remote(p.repo, p.channel, 'releases.json');
-      if (!p.optional || past?.some((r) => r.version === mine.version)) others.push(p);
-    }
+    const other = partner(channel);
     for (const until = Date.now() + 45 * 60000; ;) {
-      const waiting = [];
-      for (const p of others) {
-        try {
-          const [next, live] = await Promise.all([remote(p.repo, p.channel + '-next', 'apk.json'), remote(p.repo, p.channel, 'apk.json')]);
-          if (!partnerReady({ version: mine.version, now: minutes(), next, live })) waiting.push(p.channel);
-        } catch (error) { waiting.push(`${p.channel} (${error.message})`); }
-      }
-      if (!waiting.length) return console.log('Both apps are ready.');
-      if (Date.now() > until) throw Error(`Nothing was changed. The same rollback did not become ready in: ${waiting.join(', ')}. Run it in both repositories.`);
-      console.log(`Waiting for ${waiting.join(', ')}`);
+      let waiting = other.channel;
+      try {
+        const [next, live] = await Promise.all([remote(other.repo, other.channel + '-next', 'apk.json'), remote(other.repo, other.channel, 'apk.json')]);
+        if (partnerReady({ version: mine.version, now: minutes(), next, live })) return console.log('Both apps are ready.');
+      } catch (error) { waiting += ` (${error.message})`; }
+      if (Date.now() > until) throw Error(`Nothing was changed. The same rollback did not become ready in: ${waiting}. Run it in both repositories.`);
+      console.log(`Waiting for ${waiting}`);
       await new Promise((r) => setTimeout(r, 20000));
     }
   } else throw Error('Use plan, combine or pair');

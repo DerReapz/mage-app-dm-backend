@@ -53,3 +53,9 @@ test('the DM app has only app updates, and older player apps only interface upda
   assert.deepEqual(await old.check(), {});
   assert.equal(joinUpdates(null, null), null);
 });
+
+test('an empty interface feed does not hide that the app is up to date', async () => {
+  const web = { check: async () => ({ empty: true }) };
+  assert.deepEqual(await joinUpdates(web, { check: async () => ({}) }).check(), {});
+  assert.deepEqual(await joinUpdates(web, null).check(), { empty: true });
+});

@@ -37,14 +37,21 @@ npm run dev
 
 ### 3. Android APK
 
-**Build Android APK** runs when `.github/dm-release` changes on `gpt-fork`, or by hand. It publishes the APK to the `mage-dm-staging-apk` branch, where installed apps (2.2.0 and later) find it through **Update now**.
+There are two apps, which can be installed side by side. Both use the same server, so an account and its chronicles appear in both.
+
+| App name | Branch | Android package | Update tag |
+| --- | --- | --- | --- |
+| Mage DM (full) | `main` | `com.magesheet.dm` | `mage-dm-public-apk` |
+| Mage DM Staging (test) | `staging` | `com.magesheet.dmdashboard.staging` | `mage-dm-staging-apk` |
+
+**Build Android APK** runs when `.github/dm-release` changes on either branch, or by hand. Release to `staging` first by changing that file. Once the test app works, merge `staging` into `main` to release the same code to the full app. Installed apps (2.2.0 and later) find the APK on their update tag through **Update now**, so never delete those tags.
 
 Repo **Settings → Secrets and variables → Actions** must contain:
 
 - `MAGE_STAGING_PUBLISHABLE_KEY`
 - `MAGE_SIGNING_KEY`, the permanent signing key shared with the player app. Android refuses updates signed with any other key, so keep a private copy.
 
-Each release also carries the version before it, so a phone can go back without losing data. To move every phone in both apps back to one version, run **Build Android APK** with that version, and **Build APK** in the player repository with the same version. Neither is published until both are ready. See "Going back to an earlier version" in the player repository's PLAYER-UPDATES.md.
+Each release also carries the version before it, so a phone can go back without losing data. To move every phone in both apps back to one version, run **Build Android APK** with that version, and **Build APK** in the player repository with the same version, both on `main`. For the test apps, use `staging` in both. Neither is published until both are ready. See "Going back to an earlier version" in the player repository's PLAYER-UPDATES.md.
 
 To build locally instead:
 

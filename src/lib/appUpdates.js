@@ -38,6 +38,8 @@ export function joinUpdates(web, apk, keep = async () => {}) {
       }
       const result = web ? await web.check(install ? { install } : {}) || {} : {};
       if (problem && !result.available) throw problem;
+      // The interface feed can be empty while the app itself is up to date.
+      if (apk && !install) delete result.empty;
       return previous ? { ...result, previous } : result;
     },
   };
