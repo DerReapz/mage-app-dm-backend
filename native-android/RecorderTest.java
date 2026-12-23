@@ -7,7 +7,14 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import android.Manifest;
+import android.app.Application;
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.webkit.WebView;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -22,7 +29,10 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.Shadows;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowNotificationManager;
 import org.robolectric.shadows.ShadowWebView;
 
 // Keep this file identical in the player and DM apps.
@@ -334,12 +344,104 @@ public class RecorderTest {
     assertFalse(folder.exists());
   }
 
-  @Test public void theAppCanRecordButOnlyAfterPermission() {
+  // Starts the service the way Android does after ending the app: without an intent.
+  private static RecorderService restarted(Intent intent) {
+    RecorderService service = Robolectric.buildService(RecorderService.class).create().get();
+    assertEquals(Service.START_STICKY, service.onStartCommand(intent, 0, 1));
+    return service;
+  }
+  private static void recording(boolean paused, boolean over) {
+    RecorderService.recorder = null;
+    RecorderService.lost = "";
+    RecorderService.saved(RuntimeEnvironment.getApplication()).edit().clear().putString("job", job.toString())
+      .putLong("at", System.currentTimeMillis()).putBoolean("paused", paused).putBoolean("over", over).commit();
+  }
+
+  @Test public void comesBackAfterAndroidEndedTheApp() throws Exception {
+    Application app = RuntimeEnvironment.getApplication();
+    Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
+    job.put("url", "https://127.0.0.1:9");
+
+    recording(false, false);
+    new SpeechStore(folder).put(5, voice(100, 0.1, 0));
+    RecorderService service = restarted(null);
+    RecorderService.Recorder back = RecorderService.recorder;
+    assertTrue(back.listening() && !back.stopped && !back.paused);
+    assertNotNull("with its notification", Shadows.shadowOf(service).getLastForegroundNotification());
+    assertTrue("keeps what was not sent", back.sender.store.has(5, 5));
+    assertEquals("", RecorderService.lost);
+
+    // Pausing is remembered, so that the microphone never comes back on by itself.
+    back.pause(true);
+    RecorderService.recorder = null;
+    restarted(null);
+    RecorderService.Recorder paused = RecorderService.recorder;
+    assertTrue(paused != back && paused.paused && !paused.stopped);
+    assertFalse(paused.listening());
+    paused.pause(false);
+    assertTrue(paused.listening());
+    assertFalse(RecorderService.saved(app).getBoolean("paused", true));
+    back.discard();
+    paused.discard();
+
+    // Its buttons still work if they are what starts the app again.
+    recording(false, false);
+    restarted(new Intent().setAction(RecorderService.PAUSE));
+    assertTrue(RecorderService.recorder.paused && !RecorderService.recorder.listening());
+    RecorderService.recorder.discard();
+    recording(false, false);
+    service = restarted(new Intent().setAction(RecorderService.STOP));
+    assertTrue(RecorderService.recorder.stopped && !RecorderService.recorder.listening());
+    assertTrue(Shadows.shadowOf(service).isStoppedBySelf());
+    assertEquals("someone asked for it", "", RecorderService.lost);
+    RecorderService.recorder.discard();
+
+    recording(false, true);
+    service = restarted(null);
+    assertNull("it was over", RecorderService.recorder);
+    assertTrue(Shadows.shadowOf(service).isStoppedBySelf());
+    RecorderService.saved(app).edit().clear().commit();
+    restarted(null);
+    assertNull(RecorderService.recorder);
+  }
+
+  @Test public void saysSoWhenItCannotGoOn() throws Exception {
+    Application app = RuntimeEnvironment.getApplication();
+    ShadowNotificationManager notices = Shadows.shadowOf(app.getSystemService(NotificationManager.class));
+    Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
+    RecorderService.Recorder asked = recorder(new Fake());
+    asked.stop(false);
+    asked.cut();
+    assertEquals(0, notices.size());
+    RecorderService.Recorder cut = recorder(new Fake());
+    cut.cut();
+    assertEquals("t", RecorderService.lost);
+    assertEquals(1, notices.size());
+    Notification notice = notices.getAllNotifications().get(0);
+    assertEquals("Mage stopped listening", notice.extras.getString(Notification.EXTRA_TITLE));
+    assertEquals(MainActivity.class.getName(), Shadows.shadowOf(notice.contentIntent).getSavedIntent().getComponent().getClassName());
+    RecorderService.begin(app, job);
+    assertEquals("joining again clears it", 0, notices.size());
+    RecorderService.recorder.discard();
+  }
+
+  private static ActivityController<MainActivity> app() {
     PackageInfo web = new PackageInfo();
     web.packageName = "com.google.android.webview";
     web.versionName = "120.0.0.0";
     ShadowWebView.setCurrentWebViewPackage(web);
-    MainActivity app = Robolectric.buildActivity(MainActivity.class).setup().get();
+    return Robolectric.buildActivity(MainActivity.class).setup();
+  }
+
+  @Test public void losingThePageDoesNotCloseTheApp() {
+    ActivityController<MainActivity> app = app();
+    WebView page = app.get().getBridge().getWebView();
+    app.pause().stop();
+    assertTrue(Shadows.shadowOf(page).getWebViewClient().onRenderProcessGone(page, null));
+  }
+
+  @Test public void theAppCanRecordButOnlyAfterPermission() {
+    MainActivity app = app().get();
     assertNotNull(app.getBridge().getPlugin("Recorder"));
     assertNull(RecorderService.recorder);
     assertArrayEquals(new String[0], app.getNoBackupFilesDir().list((d, n) -> n.equals("speech")));

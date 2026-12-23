@@ -18,8 +18,10 @@ import android.media.audiofx.AutomaticGainControl;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import java.io.File;
 import java.io.IOException;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 // Listens during a recording that this person joined, also with the screen off.
@@ -27,11 +29,13 @@ import org.json.JSONObject;
 // Keep this file identical in the player and DM apps.
 public class RecorderService extends Service {
   static final String PAUSE = "pause", STOP = "stop";
+  private static final int RECORDING = 7, STOPPED = 8; // notifications
   static volatile Recorder recorder; // the one under way, or still sending
   static volatile String lost = ""; // the transcript this phone dropped out of by itself
   static volatile Runnable changed = () -> { };
 
   static SharedPreferences saved(Context context) { return context.getSharedPreferences("mage-recorder", MODE_PRIVATE); }
+  private static NotificationManager notices(Context context) { return (NotificationManager) context.getSystemService(NOTIFICATION_SERVICE); }
   static File folder(Context context) { return new File(context.getNoBackupFilesDir(), "speech"); }
 
   // Call while the app is on screen. Android refuses the microphone otherwise.
@@ -42,6 +46,7 @@ public class RecorderService extends Service {
       if (old.transcript().equals(job.optString("transcript"))) { old.gone = true; old.stop(false); } else old.discard();
     }
     lost = "";
+    notices(context).cancel(STOPPED);
     saved(context).edit().clear().putString("job", job.toString()).putLong("at", System.currentTimeMillis()).commit();
     Recorder next = recorder = new Recorder(context.getApplicationContext(), new SpeechSender(job, folder(context)));
     Intent intent = new Intent(context, RecorderService.class);
@@ -65,24 +70,41 @@ public class RecorderService extends Service {
     } catch (Exception e) { saved(context).edit().clear().commit(); }
   }
 
+  // Android ended the app during a recording, to make room or to restart its own
+  // services, and now starts this one again. It keeps its right to the microphone.
+  private boolean back() {
+    SharedPreferences saved = saved(this);
+    String job = saved.getString("job", null);
+    if (recorder != null || job == null || saved.getBoolean("over", false)) return false;
+    try {
+      Recorder next = new Recorder(getApplicationContext(), new SpeechSender(new JSONObject(job), folder(this)));
+      if (saved.getBoolean("paused", false)) next.pause(true);
+      recorder = next;
+      return true;
+    } catch (JSONException e) { return false; }
+  }
+
   @Override public IBinder onBind(Intent intent) { return null; }
 
   @Override public int onStartCommand(Intent intent, int flags, int id) {
+    boolean back = back();
     Recorder current = recorder;
     String action = intent == null ? null : intent.getAction();
     if (current != null && PAUSE.equals(action)) current.pause(!current.paused);
     if (current != null && STOP.equals(action)) current.stop(false);
-    if (action == null) {
+    if (action == null || back) {
       boolean shown = false;
       try { show(); shown = true; } catch (Exception e) { /* Android refused the microphone */ }
-      if (current != null && !current.stopped) {
-        current.service = this;
-        if (shown) current.listen(); else current.stop(true);
+      if (current != null) {
+        if (!current.stopped) {
+          current.service = this;
+          if (shown) current.listen(); else current.cut();
+        }
         current.send();
       }
     }
     if (recorder == null || recorder.stopped) quit();
-    return START_NOT_STICKY;
+    return START_STICKY;
   }
 
   void quit() {
@@ -92,7 +114,7 @@ public class RecorderService extends Service {
 
   @Override public void onDestroy() {
     Recorder current = recorder;
-    if (current != null && current.service == this) { current.service = null; current.stop(true); }
+    if (current != null && current.service == this) { current.service = null; current.cut(); }
     super.onDestroy();
   }
 
@@ -102,21 +124,25 @@ public class RecorderService extends Service {
   }
 
   @SuppressWarnings("deprecation")
+  private static Notification.Builder notice(Context context, String channel, String name, int importance) {
+    Notification.Builder builder = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(context, channel) : new Notification.Builder(context);
+    if (Build.VERSION.SDK_INT >= 26) notices(context).createNotificationChannel(new NotificationChannel(channel, name, importance));
+    else if (importance == NotificationManager.IMPORTANCE_HIGH) builder.setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL);
+    return builder.setSmallIcon(android.R.drawable.ic_btn_speak_now)
+      .setContentIntent(PendingIntent.getActivity(context, 0, new Intent(context, MainActivity.class),
+        Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
+  }
+
   void show() {
     Recorder current = recorder;
     boolean paused = current != null && current.paused;
-    if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager.class).createNotificationChannel(
-      new NotificationChannel("recording", "Session recording", NotificationManager.IMPORTANCE_LOW));
-    Notification.Builder builder = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, "recording") : new Notification.Builder(this);
-    builder.setSmallIcon(android.R.drawable.ic_btn_speak_now).setOngoing(true).setShowWhen(false)
+    Notification notice = notice(this, "recording", "Session recording", NotificationManager.IMPORTANCE_LOW).setOngoing(true).setShowWhen(false)
       .setContentTitle(paused ? "Recording paused" : "Recording this session")
       .setContentText(paused ? "The microphone is off." : "Speech becomes a transcript for your chronicle.")
-      .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
-        Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0))
       .addAction(new Notification.Action.Builder(0, paused ? "Resume" : "Pause", action(PAUSE)).build())
-      .addAction(new Notification.Action.Builder(0, "Stop", action(STOP)).build());
-    if (Build.VERSION.SDK_INT >= 30) startForeground(7, builder.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-    else startForeground(7, builder.build());
+      .addAction(new Notification.Action.Builder(0, "Stop", action(STOP)).build()).build();
+    if (Build.VERSION.SDK_INT >= 30) startForeground(RECORDING, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+    else startForeground(RECORDING, notice);
   }
 
   // One recording on this phone, from joining until everything is sent.
@@ -129,10 +155,12 @@ public class RecorderService extends Service {
     volatile float level = -96;
     private Thread listener;
     private boolean sending;
+    private volatile int failures; // of the microphone, in a row
 
     Recorder(Context context, SpeechSender sender) { this.context = context; this.sender = sender; }
 
     String transcript() { return sender.job.optString("transcript"); }
+    boolean listening() { return listener != null; }
 
     synchronized void listen() {
       if (listener != null || stopped || paused) return;
@@ -143,6 +171,7 @@ public class RecorderService extends Service {
     void pause(boolean value) {
       if (stopped || paused == value) return;
       paused = value;
+      saved(context).edit().putBoolean("paused", value).commit();
       teaching = false;
       sender.state(value ? "paused" : "on");
       if (!value) listen();
@@ -165,6 +194,15 @@ public class RecorderService extends Service {
       sender.state("left");
       if (service != null) service.quit();
       changed.run();
+    }
+
+    // Nobody would notice that a phone with its screen off stopped by itself.
+    void cut() {
+      if (stopped) return;
+      stop(true);
+      notices(context).notify(STOPPED,
+        notice(context, "stopped", "Recording stopped by itself", NotificationManager.IMPORTANCE_HIGH).setAutoCancel(true)
+          .setContentTitle("Mage stopped listening").setContentText("Your speech is not being written down. Tap to carry on.").build());
     }
 
     // Ends at once and deletes everything held on the phone.
@@ -197,14 +235,15 @@ public class RecorderService extends Service {
         if (mic.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException("microphone");
         new Listener(this).run(mic);
       } catch (Exception e) {
-        stop(true);
+        if (++failures > 5) cut();
       } finally {
         if (gain != null) gain.release();
         if (mic != null) mic.release();
+        if (failures > 0 && !stopped) SystemClock.sleep(2000); // Android's sound service may be restarting
         if (awake.isHeld()) awake.release();
         level = -96;
         synchronized (this) { listener = null; }
-        listen(); // resumed while this was closing
+        listen(); // tries again, or was resumed while this was closing
       }
     }
 
@@ -263,6 +302,7 @@ public class RecorderService extends Service {
           if (n <= 0) throw new IllegalStateException("microphone");
           at += n;
         }
+        to.failures = 0;
         frame(pcm, to.sender.now());
       }
     }
