@@ -8,10 +8,11 @@ import java.util.Arrays;
 // Keep this file identical in the player and DM apps.
 class SpeechMeter {
   static final int RATE = 16000, FRAME = RATE / 4;
+  private static final int PIECE = FRAME / 10;
   private static final double A = Math.PI * 2 * 200 / RATE; // hum and table knocks below 200 Hz
   private final float[] recent = new float[120];
   // As if two quiet moments came first, so that speech at the very start stands out.
-  { recent[0] = recent[1] = -60; }
+  { recent[0] = recent[1] = -65; }
   private int seen = 2;
   private double x1, x2, y1, y2;
 
@@ -22,20 +23,27 @@ class SpeechMeter {
   void measure(short[] pcm) {
     // A second-order high-pass filter.
     double cos = Math.cos(A), alpha = Math.sin(A) / 1.414, a0 = 1 + alpha, sum = 0;
-    for (short value : pcm) {
-      double x = value / 32768.0;
+    double[] pieces = new double[pcm.length / PIECE];
+    for (int i = 0; i < pcm.length; i++) {
+      double x = pcm[i] / 32768.0;
       double y = ((1 + cos) / 2 * (x - 2 * x1 + x2) + 2 * cos * y1 - (1 - alpha) * y2) / a0;
       x2 = x1; x1 = x; y2 = y1; y1 = y;
       sum += y * y;
+      pieces[i / PIECE] += y * y;
     }
-    level = (float) Math.max(-96, Math.min(0, 10 * Math.log10(sum / pcm.length + 1e-10)));
-    recent[seen++ % recent.length] = level;
+    level = decibels(sum / pcm.length);
+    // The background shows in the short gaps between words, even when the table
+    // never falls silent for a quarter second. Real meetings need this.
+    Arrays.sort(pieces);
+    recent[seen++ % recent.length] = decibels(pieces[2] / PIECE);
     float[] sorted = Arrays.copyOf(recent, Math.min(seen, recent.length));
     Arrays.sort(sorted);
-    floor = Math.max(-85, sorted[sorted.length / 10]);
-    loud = level > floor + 8 && level > -75;
+    floor = Math.max(-85, sorted[sorted.length / 10] + 1);
+    loud = level > floor + 10 && level > -75;
     tone = loud ? pitch(pcm) : null;
   }
+
+  private static float decibels(double power) { return (float) Math.max(-96, Math.min(0, 10 * Math.log10(power + 1e-10))); }
 
   SpeechMeter copy() {
     SpeechMeter copy = new SpeechMeter();

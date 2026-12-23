@@ -298,7 +298,11 @@ end $$;
 create or replace function public.decide_speech(p_id uuid,p_to bigint) returns void
 language plpgsql security definer set search_path='' as $$
 declare
-  switch constant real := 8;          -- how much better a new speaker must fit
+  -- Set with real meetings, played through a phone in front of each person.
+  switch constant real := 5;          -- how much better a new speaker must fit
+  spread constant real := 2.25;       -- how far a level strays from the pattern, in dB
+  untaught constant real := 6;        -- and how much further before it is learned
+  louder constant real := 6;          -- how much louder a second speaker makes their own phone
   since bigint; nxt bigint; lo bigint; hi bigint; f bigint;
   who uuid[]; quiet real[];           -- phones, and the noise on each
   n integer; nf integer; i integer; p integer; x integer; b integer; k integer;
@@ -365,24 +369,24 @@ begin
       for x in 1..n loop
         v := obs[(i-1)*n+x];
         if v>quiet[x]+2 then
-          sd := 3.5+6/(1+learned[(p-1)*n+x]/4);
+          sd := spread+untaught/(1+learned[(p-1)*n+x]/2);
           s := s+(v-heard[(p-1)*n+x])/(sd*sd); sw := sw+1/(sd*sd);
         end if;
       end loop;
-      s := s/sw; c := (s/11)*(s/11);
+      s := s/sw; c := (s/9)*(s/9);
       for x in 1..n loop
-        sd := 3.5+6/(1+learned[(p-1)*n+x]/4); v := obs[(i-1)*n+x]; e := heard[(p-1)*n+x]+s;
-        -- A phone only reports what is 8 dB above its background noise.
-        e := case when v is null then greatest(0,e-quiet[x]-7) else v-greatest(e,quiet[x]) end/sd;
+        sd := spread+untaught/(1+learned[(p-1)*n+x]/2); v := obs[(i-1)*n+x]; e := heard[(p-1)*n+x]+s;
+        -- A phone only reports what is 10 dB above its background noise.
+        e := case when v is null then greatest(0,e-quiet[x]-9) else v-greatest(e,quiet[x]) end/sd;
         c := c+least(e*e,16)+2*ln(sd);
       end loop;
       if pitch[i] is not null then
-        c := c+case when tone[p] is null then 1 else least(((pitch[i]-tone[p])/3.5)^2,5) end;
+        c := c+case when tone[p] is null then 1 else least(((pitch[i]-tone[p])/3.5)^2,3) end;
       end if;
       cost[(i-1)*(n+1)+p] := c;
     end loop;
     -- Judged as loosely as the least familiar voice, so an untaught one is not "nobody".
-    cost[i*(n+1)] := 2.5+n*(1.1+2*ln(3.5+6/(1+(select min(l) from unnest(learned) l)/4)));
+    cost[i*(n+1)] := 2.5+n*(2.5+2*ln(spread+untaught/(1+(select min(l) from unnest(learned) l)/2)));
   end loop;
 
   -- The best way to divide the whole stretch, looking ahead as well as back.
@@ -432,8 +436,8 @@ begin
     perform public.grow_span(p_id,who[x],case when b<=n then who[b] end,f);
     if x is distinct from b then continue; end if;
 
-    -- Someone else talking at the same time is far louder on their own phone
-    -- than this speaker can explain.
+    -- Someone else talking at the same time is louder on their own phone than
+    -- this speaker can explain.
     for p in 1..n loop
       if p=b or learned[(p-1)*n+p]=0 or learned[(b-1)*n+p]=0
         or coalesce(obs[(i-1)*n+p],-99)<heard[(p-1)*n+p]-9 then continue; end if;
@@ -443,7 +447,7 @@ begin
         s := obs[(x-1)*n+b]-heard[(b-1)*n+b];
         c := c+obs[(x-1)*n+p]-greatest(heard[(b-1)*n+p]+s,quiet[p]); k := k+1;
       end loop;
-      if k>=3 and c/k>=8 then perform public.grow_span(p_id,who[p],who[p],f); end if;
+      if k>=3 and c/k>=louder then perform public.grow_span(p_id,who[p],who[p],f); end if;
     end loop;
   end loop;
 

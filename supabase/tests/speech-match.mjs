@@ -73,7 +73,7 @@ async function play(room) {
   for (let a = 0; a < room.frames; a += 12) for (let x = 0; x < room.people; x++) {
     const groups = []; let group = null; // half a second before and after speech is reported too
     for (let f = a; f < Math.min(a + 12, room.frames); f++) {
-      let loud = false; for (let k = f - 2; k <= f + 2; k++) loud ||= room.level[x][k] > room.floor[x] + 8;
+      let loud = false; for (let k = f - 2; k <= f + 2; k++) loud ||= room.level[x][k] > room.floor[x] + 10;
       const own = room.talk.some((t) => t.own && t.who === x && f >= t.from - 2 && f <= t.to + 2);
       if (!loud) { group = null; continue; }
       if (!group || !!group.own !== own) groups.push(group = { f: start + f, v: [], p: [], ...(own && { own }) });

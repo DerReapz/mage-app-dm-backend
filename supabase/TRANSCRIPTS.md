@@ -36,9 +36,10 @@ Tell everyone in the room, including people without the app. Many places require
 For good results:
 
 - Everyone who talks needs a phone. Someone without one is usually credited to a neighbour.
-- Each phone lies on the table near its owner, away from the others, and stays there.
+- Each phone lies on the table right in front of its owner and stays there. Phones pushed to the middle of the table get people mixed up far more often.
 - One person at a time teaches Mage their voice: three short lines, read from their own seat.
 - If two people talk at once, often only one of them is written down.
+- Phones may lock and other apps may be open. If Android closes Mage, it starts listening again by itself. Where that isn't possible, a notification says "Mage stopped listening". Tap it to carry on.
 
 ## How speakers are told apart
 
@@ -50,16 +51,28 @@ Every phone hears everyone, so the database compares them. Times count in frames
 - Only one phone, normally the speaker's own, sends the sound. The function `transcribe` passes it to OpenAI's `gpt-transcribe`, with character names and Mage terms as hints, and saves the line.
 - If sending breaks off halfway, the phone may try again after 90 seconds. The same words never become two lines.
 
-`node tests/speech-match.mjs` measures this with simulated tables. The share of speech credited to the right person, out of what was said by one person at a time:
+The share of speech credited to the right person, out of what was said by one person at a time:
 
-| Table | Right |
+| Made-up tables (`node tests/speech-match.mjs`) | Right |
 | --- | --- |
-| 3, 4 or 6 people | 98%, 97%, 95% |
+| 3, 4 or 6 people | 99%, 97%, 95% |
+| Phones moved halfway through | 90% |
+| Echoing room | 83% |
+| Loud background | 83% |
+| Phones far from their owners | 70% |
+| Nobody taught their voice | 55% |
+
+| Real voices, 5 to 7 people | Right |
+| --- | --- |
+| Phones in front of their owners | 96% to 97% |
+| Some microphones far more sensitive than others | 94% |
 | Phones moved halfway through | 91% |
-| Echoing room | 86% |
-| Loud background | 80% |
-| Phones far from their owners | 73% |
-| Nobody taught their voice | 52% |
+| People leaning and turning a lot | 89% |
+| Loud background | 86% |
+| Echoing room | 80% |
+| Phones in the middle of the table | 78% |
+
+The real voices are five recorded meetings from Microsoft's [NOTSOFAR-1](https://huggingface.co/datasets/microsoft/NOTSOFAR), played through simulated phones. When people in them talk at once, less than half of the words get the right name.
 
 A real table will differ. The DM can change who said a line with two taps.
 

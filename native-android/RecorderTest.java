@@ -83,9 +83,26 @@ public class RecorderTest {
 
   @Test public void aTalkativeTableStillHasAFloor() {
     SpeechMeter meter = new SpeechMeter();
+    for (int i = 0; i < 400; i++) { // the sound stops abruptly, which is loud too
+      meter.measure(voice(i % 10 > 7 ? 0 : 130, 0.1, i));
+      if (i % 10 < 8) assertTrue("speech " + i, meter.loud); else if (i % 10 == 9) assertFalse("quiet " + i, meter.loud);
+    }
+    assertEquals("0.0005 of full scale", -66, meter.floor, 2);
+  }
+
+  @Test public void hearsTheBackgroundBetweenWords() {
+    SpeechMeter meter = new SpeechMeter();
     int loud = 0;
-    for (int i = 0; i < 400; i++) { meter.measure(voice(i % 5 == 4 ? 0 : 130, 0.1, i)); if (meter.loud) loud++; }
-    assertTrue("" + loud, loud > 300 && loud <= 325);
+    for (int i = 0; i < 480; i++) { // two minutes of talk, with only 90 ms between words
+      short[] pcm = voice(130, i % 40 < 20 ? 0.1 : 0.02, i), noise = voice(0, 0, i);
+      if (i % 3 == 0) System.arraycopy(noise, 0, pcm, 1000, 1440);
+      meter.measure(pcm);
+      if (meter.loud) loud++;
+    }
+    float floor = meter.floor;
+    assertEquals("also the voice that is 14 dB softer", 480, loud);
+    for (int i = 0; i < 120; i++) { meter.measure(voice(0, 0, i)); if (i > 1) assertFalse(meter.loud); }
+    assertEquals("the same as in silence", meter.floor, floor, 2);
   }
 
   @Test public void keepsAndDeletesSpeech() throws Exception {
