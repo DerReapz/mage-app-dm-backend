@@ -55,25 +55,34 @@ async function handle(request: Request): Promise<Response> {
 async function transcribe(audio: ArrayBuffer, type: string, names: string[]) {
   const key = Deno.env.get("OPENAI_API_KEY");
   if (!key) return { text: null, problem: "key" };
-  const form = new FormData();
-  form.set("file", new File([audio], `speech.${TYPES[type]}`, { type }));
-  form.set("model", MODEL);
-  form.set("prompt", "People around a table playing the roleplaying game Mage: The Ascension.");
-  form.append("languages[]", "en");
-  // The service refuses these characters in a keyword.
-  for (const word of [...names.map((n) => n.replace(/[<>\p{Cc}]/gu, " ").trim()).filter(Boolean).slice(0, 40), ...TERMS]) form.append("keywords[]", word);
-  let response: Response;
-  try {
-    response = await fetch(Deno.env.get("TRANSCRIBE_URL") || "https://api.openai.com/v1/audio/transcriptions", {
-      method: "POST", headers: { Authorization: `Bearer ${key}` }, body: form, signal: AbortSignal.timeout(60_000),
+  const signal = AbortSignal.timeout(60_000);
+  const ask = async (hints: boolean) => {
+    const form = new FormData();
+    form.set("file", new File([audio], `speech.${TYPES[type]}`, { type }));
+    form.set("model", MODEL);
+    if (hints) {
+      form.set("prompt", "People around a table playing the roleplaying game Mage: The Ascension.");
+      form.append("languages[]", "en");
+      // The service refuses these characters in a keyword.
+      for (const word of [...names.map((n) => n.replace(/[<>\p{Cc}]/gu, " ").trim()).filter(Boolean).slice(0, 40), ...TERMS]) form.append("keywords[]", word);
+    }
+    const response = await fetch(Deno.env.get("TRANSCRIBE_URL") || "https://api.openai.com/v1/audio/transcriptions", {
+      method: "POST", headers: { Authorization: `Bearer ${key}` }, body: form, signal,
     });
+    return { ok: response.ok, status: response.status, body: await response.text() };
+  };
+  let answer;
+  try {
+    answer = await ask(true);
+    // It refuses the whole request over one hint, such as an unusual name.
+    if (answer.status === 400) answer = await ask(false);
   } catch { return { text: null, problem: "busy" }; }
-  const body = await response.text();
-  if (response.ok) return { text: String(JSON.parse(body).text ?? "").trim(), problem: null };
+  const { ok, status, body } = answer;
+  if (ok) return { text: String(JSON.parse(body).text ?? "").trim(), problem: null };
   // Audio the service cannot read never will be. Anything else is tried again.
-  if (response.status === 400 && /audio|file|duration|too short/i.test(body)) return { text: "", problem: null };
+  if (status === 400 && /audio|file|duration|too short/i.test(body)) return { text: "", problem: null };
   if (/insufficient_quota|billing/i.test(body)) return { text: null, problem: "balance" };
-  return { text: null, problem: response.status === 401 || response.status === 403 ? "key" : "busy" };
+  return { text: null, problem: status === 401 || status === 403 ? "key" : "busy" };
 }
 
 Deno.serve(handle);

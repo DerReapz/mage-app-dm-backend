@@ -33,6 +33,11 @@ test("saves what was said, with names as hints", async () => {
   equal([sent!.get("model"), (sent!.get("file") as File).name, (sent!.get("file") as File).size, auth], ["gpt-transcribe", "speech.m4a", 900, "Bearer sk-test"]);
   equal(sent!.getAll("keywords[]").slice(0, 3), ["Mara  Voss", "Ada L", "Storyteller"]);
 });
+test("an unusual name does not hold up the transcript", async () => {
+  service = () => sent!.has("keywords[]") ? Response.json({ error: { message: "Invalid keywords in audio request" } }, { status: 400 }) : Response.json({ text: "Hello." });
+  equal(await send(), [200, { state: "done" }]); equal((calls[1][1] as { p_text: string }).p_text, "Hello.");
+  equal([...sent!.keys()], ["file", "model"]); equal((sent!.get("file") as File).size, 900);
+});
 test("does nothing for speech that belongs to someone else or is done", async () => {
   for (const state of ["done", "wait"]) { allowed = { state }; equal(await send(), [200, { state }]); equal([sent, calls.length], [null, 1]); }
 });
