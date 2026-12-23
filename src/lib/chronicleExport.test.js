@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
-import { buildChronicleDocx, chapterHeadings, chronicleFilename } from './chronicleExport.js';
+import { buildChronicleDocx, buildTranscriptDocx, chapterHeadings, chronicleFilename } from './chronicleExport.js';
 
 const when = new Date(2026, 11, 22, 9, 5);
 const page = (id, position, title, content, created_at = '') => ({ id, position, title, content, created_at });
@@ -38,4 +38,15 @@ test('an empty chapter is still listed', () => {
 test('file names are safe and dated', () => {
   assert.equal(chronicleFilename('Ash/Bone: "Ночь"?', when), 'Ash Bone Ночь - Chronicle 2026-12-22 0905.docx');
   assert.equal(chronicleFilename('///', when), 'Chronicle 2026-12-22 0905.docx');
+});
+
+test('a transcript names every speaker', () => {
+  const groups = [{ name: 'Storyteller', time: '20:14', text: 'The door <creaks> open.' }, { name: 'Alex (Mara)', time: '20:15', text: 'I run.' }];
+  const files = unzipSync(buildTranscriptDocx('Ash', 'First night', groups, when));
+  const xml = strFromU8(files['word/document.xml']);
+  assert.ok(text(xml).includes('Storyteller  20:14  The door &lt;creaks&gt; open.\nAlex (Mara)  20:15  I run.\n'), text(xml));
+  assert.equal(xml.match(/<w:b\/>/g).length, 2);
+  assert.ok(text(strFromU8(unzipSync(buildTranscriptDocx('', 'X', [], when))['word/document.xml'])).includes('Nothing was said'));
+  assert.equal(chronicleFilename('Ash', when, 'Transcript'), 'Ash - Transcript 2026-12-22 0905.docx');
+  assert.equal(chronicleFilename('Ash', when, 'Backup', 'json'), 'Ash - Backup 2026-12-22 0905.json');
 });
