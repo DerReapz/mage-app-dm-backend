@@ -18,7 +18,7 @@ function random(seed) { // mulberry32
 }
 
 // Levels in dB. Someone talking normally 30 cm from an average phone is -30.
-function table({ seed, people, extra = 0, reach = [0.25, 0.6], echo = 1.6, minutes = 6, teach = true, overlap = 0.08, noise = -62, moved = false, dice = 0.03 }) {
+function table({ seed, people, extra = 0, reach = [0.25, 0.6], echo = 1.6, minutes = 6, teach = true, overlap = 0.08, noise = -62, moved = false, dice = 0.03, music = 0 }) {
   const r = random(seed), all = people + extra, frames = minutes * 240 + people * 42 + 40;
   const seat = Array.from({ length: all }, (_, i) => { const a = 2 * Math.PI * i / all + r.normal(0.1); return [1.1 * Math.cos(a), 0.7 * Math.sin(a)]; });
   const place = () => Array.from({ length: people }, (_, i) => { const d = r.between(...reach), a = Math.atan2(-seat[i][1], -seat[i][0]) + r.normal(0.6);
@@ -48,6 +48,10 @@ function table({ seed, people, extra = 0, reach = [0.25, 0.6], echo = 1.6, minut
     } } };
   for (const t of talk) add(t.from, t.to, seat[t.who], voice[t.who] + r.normal(3), Array.from({ length: people }, () => r.normal(2)));
   for (let f = 0; f < frames; f++) if (r.next() < dice) add(f, f, [r.normal(0.6), r.normal(0.4)], r.normal(4), Array(people).fill(0));
+  if (music) for (let f = 0, beat = 0, mr = random(seed + 777); f < frames; f++) { // alike on every phone, in dB above the noise
+    beat = 0.7 * beat + mr.normal(2.5);
+    for (let x = 0; x < people; x++) power[x][f] += 10 ** ((floor[x] + music + beat + mr.normal(1.2)) / 10);
+  }
   const level = power.map((row, x) => row.map((_, f) => { // clocks disagree slightly
     const s = Math.max(-1, Math.min(1, skew[x])), o = f + Math.sign(s);
     return 10 * Math.log10(row[f] * (1 - Math.abs(s)) + (row[o] ?? row[f]) * Math.abs(s)); }));
@@ -73,7 +77,7 @@ async function play(room) {
   for (let a = 0; a < room.frames; a += 12) for (let x = 0; x < room.people; x++) {
     const groups = []; let group = null; // half a second before and after speech is reported too
     for (let f = a; f < Math.min(a + 12, room.frames); f++) {
-      let loud = false; for (let k = f - 2; k <= f + 2; k++) loud ||= room.level[x][k] > room.floor[x] + 10;
+      let loud = false; for (let k = f - 2; k <= f + 2; k++) loud ||= room.level[x][k] > room.floor[x] + 7;
       const own = room.talk.some((t) => t.own && t.who === x && f >= t.from - 2 && f <= t.to + 2);
       if (!loud) { group = null; continue; }
       if (!group || !!group.own !== own) groups.push(group = { f: start + f, v: [], p: [], ...(own && { own }) });
@@ -106,12 +110,12 @@ async function play(room) {
 const cases = {
   '3 people': { people: 3 }, '4 people': { people: 4 }, '6 people': { people: 6 },
   'phones far from owners': { people: 5, reach: [0.6, 0.9] }, 'echoing room': { people: 5, echo: 0.9 },
-  'loud background': { people: 5, noise: -50 }, 'voices not taught': { people: 5, teach: false },
+  'loud background': { people: 5, noise: -50 }, 'very loud background': { people: 5, noise: -46 }, 'voices not taught': { people: 5, teach: false },
   'phones moved halfway': { people: 5, moved: true }, 'talking over each other': { people: 5, overlap: 0.35 },
-  'one person without a phone': { people: 4, extra: 1 }, '2 phones': { people: 2 },
+  'one person without a phone': { people: 4, extra: 1 }, '2 phones': { people: 2 }, 'background music': { people: 5, music: 8 },
 };
 // A little below what it scored when written.
-const least = { '3 people': 94, '4 people': 94, '6 people': 88, 'phones far from owners': 65, 'echoing room': 80, 'loud background': 78,
+const least = { '3 people': 94, '4 people': 94, '6 people': 88, 'phones far from owners': 65, 'echoing room': 80, 'loud background': 78, 'very loud background': 74, 'background music': 86,
   'voices not taught': 45, 'phones moved halfway': 86, 'talking over each other': 88, 'one person without a phone': 84, '2 phones': 95 };
 const runs = Number(process.env.RUNS || 6);
 let failed = false;
@@ -122,7 +126,7 @@ for (const [name, options] of Object.entries(cases)) {
   const heard = sum.right + sum.wrong + sum.unknown + sum.missing, pc = (a, b) => b ? (100 * a / b).toFixed(1) + '%' : '-';
   console.log(name.padEnd(28), 'right', pc(sum.right, heard), 'wrong', pc(sum.wrong, heard), 'unknown', pc(sum.unknown, heard), 'missing', pc(sum.missing, heard),
     'also credited to another', pc(sum.twice, heard), '| overlap: both kept', pc(sum.bothHeard, sum.both), '| no phone, but named', pc(sum.strangerNamed, sum.stranger), '| lines from silence', pc(sum.silent, sum.spans), '| slowest', sum.slowest.toFixed(0) + 'ms');
-  if (100 * sum.right / heard < (least[name] ?? 0) || sum.silent > sum.spans * 0.03) failed = true;
+  if (100 * sum.right / heard < (least[name] ?? 0) || sum.silent > sum.spans * (options.music ? 0.05 : 0.03)) failed = true;
 }
 await pool.end();
 if (failed) throw Error('Speaker matching got worse');

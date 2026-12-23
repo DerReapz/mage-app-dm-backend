@@ -39,7 +39,7 @@ class SpeechMeter {
     float[] sorted = Arrays.copyOf(recent, Math.min(seen, recent.length));
     Arrays.sort(sorted);
     floor = Math.max(-85, sorted[sorted.length / 10] + 1);
-    loud = level > floor + 10 && level > -75;
+    loud = level > floor + 7 && level > -75;
     tone = loud ? pitch(pcm) : null;
   }
 

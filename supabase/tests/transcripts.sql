@@ -62,7 +62,8 @@ select pg_temp.say('dm',0,pg_temp.lv(-30),true),pg_temp.say('ada',0,pg_temp.lv(-
 select pg_temp.say('ada',40,pg_temp.lv(-32),true),pg_temp.say('dm',40,pg_temp.lv(-44));
 select pg_temp.say('dm',80,pg_temp.lv(-36)),pg_temp.say('ada',80,pg_temp.lv(-51));   -- the DM, quietly
 select pg_temp.say('ada',120,pg_temp.lv(-26)),pg_temp.say('dm',120,pg_temp.lv(-38)); -- Ada, loudly
-insert into v select 'd1',pg_temp.say('dm',160,'[]')#>>'{}'; insert into v select 'a1',pg_temp.say('ada',160,'[]')#>>'{}';
+-- Then soft music, which is as loud on both phones and is nobody's.
+insert into v select 'd1',pg_temp.say('dm',160,pg_temp.lv(-51))#>>'{}'; insert into v select 'a1',pg_temp.say('ada',160,pg_temp.lv(-50))#>>'{}';
 insert into v select 'd1b',pg_temp.say('dm',160,'[]')#>>'{}';
 reset role;
 do $$ begin

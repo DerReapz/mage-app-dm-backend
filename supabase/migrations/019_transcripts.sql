@@ -308,7 +308,8 @@ declare
   n integer; nf integer; i integer; p integer; x integer; b integer; k integer;
   heard real[]; learned real[]; tone real[]; -- by (speaker-1)*n+phone, and by speaker
   obs real[]; pitch real[]; clear real[]; own integer[]; busy boolean[]; -- by frame
-  cost real[]; ahead real[]; past real[]; now_c real[];  -- by (frame-1)*(n+1)+speaker; n+1 is "nobody"
+  cost real[]; ahead real[]; past real[]; now_c real[];  -- by (frame-1)*m+speaker
+  m integer;                          -- n+1 is a stranger, and m=n+2 no voice at all
   s real; sw real; sd real; e real; c real; v real; low real;
   r record;
 begin
@@ -327,7 +328,7 @@ begin
   select array_agg(player_id order by player_id),array_agg(coalesce(floor,-75) order by player_id) into who,quiet
     from public.transcript_members where transcript_id=p_id and (state='on' or player_id in
       (select phone from public.transcript_levels where transcript_id=p_id and frame between lo and hi+6));
-  n := cardinality(who);
+  n := cardinality(who); m := n+2;
   heard := array_fill(0::real,array[n*n]); learned := array_fill(0::real,array[n*n]);
   tone := array_fill(null::real,array[n]);
   for r in select *,(select percentile_cont(0.5) within group (order by u) from unnest(tones) u) middle
@@ -351,7 +352,7 @@ begin
     x := array_position(who,r.phone); i := (r.frame-lo)::integer+1; v := greatest(r.level,quiet[x]);
     obs[(i-1)*n+x] := v;
     -- Phones also report the quiet moments around speech, which are nobody's.
-    busy[i] := busy[i] or r.own or v>quiet[x]+7;
+    busy[i] := busy[i] or r.own or v>quiet[x]+6;
     -- Two people teaching at once would each spoil the other's pattern.
     if r.own then own[i] := case when own[i] in (0,x) then x else -1 end; end if;
     -- The phone that hears the voice best has the clearest pitch.
@@ -361,7 +362,7 @@ begin
   end loop;
 
   -- How badly each person fits each frame. Lower is better.
-  cost := array_fill(0::real,array[nf*(n+1)]);
+  cost := array_fill(0::real,array[nf*m]);
   for i in 1..nf loop
     if not busy[i] then continue; end if;
     for p in 1..n loop
@@ -376,47 +377,55 @@ begin
       s := s/sw; c := (s/9)*(s/9);
       for x in 1..n loop
         sd := spread+untaught/(1+learned[(p-1)*n+x]/2); v := obs[(i-1)*n+x]; e := heard[(p-1)*n+x]+s;
-        -- A phone only reports what is 10 dB above its background noise.
-        e := case when v is null then greatest(0,e-quiet[x]-9) else v-greatest(e,quiet[x]) end/sd;
+        -- A phone only reports what is 7 dB above its background noise.
+        e := case when v is null then greatest(0,e-quiet[x]-6) else v-greatest(e,quiet[x]) end/sd;
         -- One phone alone decides little, because it may be a moment early or late.
         c := c+least(e*e,6)+2*ln(sd);
       end loop;
       if pitch[i] is not null then
         c := c+case when tone[p] is null then 1 else least(((pitch[i]-tone[p])/3.5)^2,3) end;
       end if;
-      cost[(i-1)*(n+1)+p] := c;
+      cost[(i-1)*m+p] := c;
     end loop;
-    -- Judged as loosely as the least familiar voice, so an untaught one is not "nobody".
-    cost[i*(n+1)] := 2.5+n*(2.5+2*ln(spread+untaught/(1+(select min(l) from unnest(learned) l)/2)));
+    -- Judged as loosely as the least familiar voice, so an untaught one is not a stranger.
+    cost[(i-1)*m+n+1] := 2.5+n*(2.5+2*ln(spread+untaught/(1+(select min(l) from unnest(learned) l)/2)));
+    -- Soft sound that rises alike on every phone comes from elsewhere, such as music.
+    s := 0;
+    for x in 1..n loop s := s+coalesce(obs[(i-1)*n+x]-quiet[x],4)/n; end loop;
+    c := 2.5+(greatest(0,s-8)/4)^2;
+    for x in 1..n loop
+      c := c+least(((coalesce(obs[(i-1)*n+x]-quiet[x],4)-s)/2.5)^2,6)+2*ln(2.5);
+    end loop;
+    cost[i*m] := c;
   end loop;
 
   -- The best way to divide the whole stretch, looking ahead as well as back.
-  ahead := array_fill(0::real,array[nf*(n+1)]);
+  ahead := array_fill(0::real,array[nf*m]);
   for i in reverse nf-1..1 loop
-    now_c := array_fill(0::real,array[n+1]); low := null;
-    for p in 1..n+1 loop
-      now_c[p] := ahead[i*(n+1)+p]+cost[i*(n+1)+p]; low := least(low,now_c[p]);
+    now_c := array_fill(0::real,array[m]); low := null;
+    for p in 1..m loop
+      now_c[p] := ahead[i*m+p]+cost[i*m+p]; low := least(low,now_c[p]);
     end loop;
-    for p in 1..n+1 loop ahead[(i-1)*(n+1)+p] := least(now_c[p]-low,switch); end loop;
+    for p in 1..m loop ahead[(i-1)*m+p] := least(now_c[p]-low,switch); end loop;
   end loop;
-  past := array_fill(0::real,array[n+1]);
+  past := array_fill(0::real,array[m]);
   for i in 1..nf-6 loop
     f := lo+i-1; low := null;
-    for p in 1..n+1 loop low := least(low,past[p]); end loop;
+    for p in 1..m loop low := least(low,past[p]); end loop;
     if not busy[i] then
-      for p in 1..n+1 loop past[p] := least(past[p]-low,switch/2); end loop;
+      for p in 1..m loop past[p] := least(past[p]-low,switch/2); end loop;
       continue;
     end if;
     b := 1; c := null;
-    for p in 1..n+1 loop
-      past[p] := least(past[p]-low,switch)+cost[(i-1)*(n+1)+p]; v := past[p]+ahead[(i-1)*(n+1)+p];
+    for p in 1..m loop
+      past[p] := least(past[p]-low,switch)+cost[(i-1)*m+p]; v := past[p]+ahead[(i-1)*m+p];
       if c is null or v<c then c := v; b := p; end if;
     end loop;
     if f<=since then continue; end if;
 
     if own[i]<>0 then
       p := own[i]; -- teaching, so this is certainly the owner, on every phone
-      if p>0 and coalesce(obs[(i-1)*n+p],-99)>quiet[p]+10 then
+      if p>0 and coalesce(obs[(i-1)*n+p],-99)>quiet[p]+7 then -- as the app counts it
         insert into public.transcript_voices as old
           select p_id,who[p],who[ph],coalesce(obs[(i-1)*n+ph],quiet[ph]+3),1,
             case when ph=p and pitch[i] is not null then array[pitch[i]] else '{}' end from generate_series(1,n) ph
@@ -425,6 +434,7 @@ begin
       end if;
       continue;
     end if;
+    if b=m then continue; end if;
 
     -- The audio comes from the speaker's own phone, or else the phone that hears them best.
     x := case when b<=n and obs[(i-1)*n+b] is not null then b end;

@@ -82,6 +82,18 @@ public class RecorderTest {
     assertNull(SpeechMeter.pitch(voice(0, 0, 0)));
   }
 
+  @Test public void hearsSoftVoicesOverNoise() {
+    SpeechMeter meter = new SpeechMeter();
+    for (int i = 0; i < 40; i++) meter.measure(voice(0, 0, i));
+    float quiet = meter.level;
+    meter.measure(voice(130, 0.1, 40));
+    double same = 0.1 * Math.pow(10, (quiet - meter.level) / 20); // as loud as the noise
+    meter.measure(voice(130, same * 2.5, 41)); // 8 dB
+    assertTrue(meter.level - meter.floor + " dB", meter.loud);
+    meter.measure(voice(130, same * 1.5, 42)); // 3.5 dB
+    assertFalse(meter.level - meter.floor + " dB", meter.loud);
+  }
+
   @Test public void aTalkativeTableStillHasAFloor() {
     SpeechMeter meter = new SpeechMeter();
     for (int i = 0; i < 400; i++) { // the sound stops abruptly, which is loud too

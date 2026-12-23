@@ -38,7 +38,7 @@ For good results:
 - Everyone who talks needs a phone. Someone without one is usually credited to a neighbour.
 - Each phone lies on the table right in front of its owner and stays there. Phones pushed to the middle of the table get people mixed up far more often.
 - One person at a time teaches Mage their voice: three short lines, read from their own seat.
-- Music stays quiet. In tests, soft background music did no harm (99% of the words under the right name) and clearly audible music little (96%). Nearly as loud as talking, it was 83%, and louder than that, half or less.
+- Music stays quiet. In tests, background music that was clearly audible did little harm: 98% of the words got the right name. With music nearly as loud as talking it was 91% to 97%, and with louder music 38% to 87%.
 - If two people talk at once, often only one of them is written down.
 - Phones may lock and other apps may be open. If Android closes Mage, it starts listening again by itself. Where that isn't possible, a notification says "Mage stopped listening". Tap it to carry on.
 
@@ -49,6 +49,7 @@ Every phone hears everyone, so the database compares them. Times count in frames
 - While it hears speech, a phone reports how loud each frame was and the pitch of the voice (`speech_tick`). It sends no sound at this point.
 - Phones set their clocks by the database's, so that a frame is the same moment on all of them. Phones a quarter of a second apart would put one word in nine under two names.
 - Teaching gives a pattern for each person: how loud their voice is on every phone, and its pitch.
+- Soft sound that rises equally on every phone, such as music, is nobody's and is left out.
 - `decide_speech` waits for every phone that was in touch during the last 20 seconds. It then picks the person whose pattern fits each frame best, also looking at the frames before and after. A poor fit becomes "Unknown speaker".
 - Only one phone, normally the speaker's own, sends the sound. The function `transcribe` passes it to OpenAI's `gpt-transcribe`, with character names and Mage terms as hints, and saves the line.
 - If sending breaks off halfway, the phone may try again after 90 seconds. The same words never become two lines.
@@ -60,23 +61,25 @@ The share of speech credited to the right person, out of what was said by one pe
 | 3, 4 or 6 people | 99%, 97%, 95% |
 | Phones moved halfway through | 92% |
 | Echoing room | 83% |
-| Loud background | 83% |
-| Phones far from their owners | 71% |
+| Background music | 91% |
+| Loud background | 89% |
+| Very loud background | 79% |
+| Phones far from their owners | 72% |
 | Nobody taught their voice | 54% |
 
 | Real voices, 5 to 7 people | Taking turns | Busy meeting |
 | --- | --- | --- |
 | Phones in front of their owners | 98% | 96% |
-| Some microphones far more sensitive than others | 96% | 93% |
-| Loud background | 96% | 85% |
-| Phones moved halfway through | 96% | 90% |
-| People leaning and turning a lot | 92% | 88% |
-| Echoing room | 92% | 77% |
-| Phones in the middle of the table | 81% | 75% |
+| Loud background | 98% | 94% |
+| Some microphones far more sensitive than others | 97% | 93% |
+| Phones moved halfway through | 97% | 91% |
+| People leaning and turning a lot | 94% | 87% |
+| Echoing room | 88% | 82% |
+| Phones in the middle of the table | 81% | 76% |
 
 The real voices are five recorded meetings from Microsoft's [NOTSOFAR-1](https://huggingface.co/datasets/microsoft/NOTSOFAR), played through simulated phones with clocks up to 40 ms wrong and the apps' own listening code. The last column is the meetings as they were recorded. For the middle column the same sentences were put in a new order, with one storyteller and little interrupting, as at a game table.
 
-Between 1% and 6% of the words appear under two names. When people in the meetings talk at once, half of the words at best get the right name.
+Between 1% and 7% of the words appear under two names. When people in the meetings talk at once, half of the words at best get the right name.
 
 A real table will differ. The DM can change who said a line with two taps.
 
