@@ -10,7 +10,9 @@ class SpeechMeter {
   static final int RATE = 16000, FRAME = RATE / 4;
   private static final double A = Math.PI * 2 * 200 / RATE; // hum and table knocks below 200 Hz
   private final float[] recent = new float[120];
-  private int seen;
+  // As if two quiet moments came first, so that speech at the very start stands out.
+  { recent[0] = recent[1] = -60; }
+  private int seen = 2;
   private double x1, x2, y1, y2;
 
   float level, floor = -60;

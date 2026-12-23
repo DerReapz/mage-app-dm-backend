@@ -273,6 +273,20 @@ public class RecorderTest {
     assertEquals(sender.frame(), sender.closedFrame(), 5);
   }
 
+  @Test public void hearsSpeechFromTheFirstMoment() throws Exception {
+    Fake sender = new Fake();
+    sender.report();
+    RecorderService.Listener listener = new RecorderService.Listener(recorder(sender));
+    long first = sender.frame();
+    for (int i = 0; i < 16; i++) { sender.time += 250; listener.frame(voice(120, 0.1, i), sender.now()); }
+    JSONObject report = sender.report();
+    JSONArray levels = report.getJSONArray("p_levels");
+    assertEquals(1, levels.length());
+    assertEquals("four seconds without a pause", 14, levels.getJSONObject(0).getJSONArray("v").length());
+    assertEquals(first, levels.getJSONObject(0).getLong("f"), 1);
+    assertTrue("far above the noise", levels.getJSONObject(0).getJSONArray("v").getDouble(0) > report.getDouble("p_floor") + 20);
+  }
+
   private static RecorderService.Recorder recorder(SpeechSender sender) {
     return new RecorderService.Recorder(RuntimeEnvironment.getApplication(), sender);
   }
