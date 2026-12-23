@@ -103,11 +103,13 @@ function Teach({ view, phone, uid }) {
   return (
     <RecDialog title="Teach the phones your voice" onClose={close}>
       {!phone.teaching ? <>
-        <p style={{ margin: '0 0 8px' }}>All the phones hear everyone. This is how Mage learns who is who.</p>
+        <p style={{ margin: '0 0 8px' }}>All the phones hear everyone. This is how Mage learns who is who. {view.taught
+          ? 'It knows your voice, so you only need to read again if it often gets you wrong.'
+          : view.unsure ? 'It knew your voice, but cannot tell which one it is in this room.' : 'You only need to do it once.'}</p>
         <ol style={{ margin: 0, paddingLeft: 20 }}>
           <li>Put this phone on the table in front of you, where it will stay.</li>
           <li>Wait until everyone below has joined.</li>
-          <li>One person at a time, tap <b>Read aloud</b>. Everyone else stays quiet.</li>
+          <li>One person at a time, tap <b>{view.taught ? 'Read again' : 'Read aloud'}</b>. Everyone else stays quiet.</li>
         </ol>
         <ul aria-label="Joined" style={{ listStyle: 'none', margin: '12px 0 0', padding: 0 }}>
           {people.map((p) => (
@@ -117,6 +119,9 @@ function Teach({ view, phone, uid }) {
             </li>
           ))}
         </ul>
+        <p style={{ color: G.muted, fontSize: 13, margin: '10px 0 0' }}>
+          Mage remembers your voice for next time as a few numbers, never as a recording. You can delete them under Transcripts.
+        </p>
         {failed && !view.taught && <p role="alert" style={{ color: G.red, margin: '12px 0 0' }}>{phone.online
           ? 'Mage did not learn your voice. Read the lines again, a little louder, while everyone else is quiet.'
           : 'No connection. Mage learns your voice once it returns.'}</p>}
@@ -172,7 +177,8 @@ export default function RecordingBar({ style }) {
   const on = kind === 'on' || kind === 'paused';
   if (kind === 'none') return null;
   if (kind === 'ask') return <Ask key={entry.id} entry={entry} />;
-  const notice = error || view.notice || (kind === 'on' && !view.taught && !state.teaching ? 'Mage does not know your voice yet.' : '');
+  const notice = error || view.notice || (kind === 'on' && !view.taught && !state.teaching
+    ? view.unsure ? 'Mage cannot tell which voice is yours. Please read your lines again.' : 'Mage does not know your voice yet.' : '');
   return (
     <section aria-label="Session recording" style={{
       background: G.surface, borderBottom: `1px solid ${G.goldFaint}`, color: G.text, flexShrink: 0,

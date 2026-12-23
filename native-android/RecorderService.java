@@ -23,6 +23,7 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import java.io.File;
 import java.io.IOException;
+import java.util.TreeMap;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -260,7 +261,7 @@ public class RecorderService extends Service {
           catch (Exception e) { sender.online = false; }
           if (sender.ended) stop(false);
           if (before != sender.online || over != sender.ended) changed.run();
-          pause();
+          sender.rest();
         }
         if (!gone) discard();
       }, "mage-report");
@@ -271,7 +272,7 @@ public class RecorderService extends Service {
           catch (SpeechSender.Refused e) { refused(); }
           catch (Exception e) { /* tried again later */ }
           if (!before.equals(sender.problem)) changed.run();
-          pause();
+          sender.rest();
         }
       }, "mage-send");
       reports.start();
@@ -280,8 +281,6 @@ public class RecorderService extends Service {
 
     // This person left the chronicle, or joined with another phone.
     private void refused() { stop(true); discard(); }
-
-    private static void pause() { try { Thread.sleep(500); } catch (InterruptedException e) { /* carry on */ } }
   }
 
   // Cuts the microphone's sound into quarter seconds, at the same moments on every
@@ -291,10 +290,9 @@ public class RecorderService extends Service {
     private static final int MS = SpeechMeter.RATE / 1000; // samples
     private final Recorder to;
     private final SpeechMeter meter = new SpeechMeter();
-    private final short[][] sound = new short[5][];
-    private final SpeechMeter[] measured = new SpeechMeter[5];
-    private final boolean[] own = new boolean[5];
-    private final long[] number = new long[5];
+    private final SpeechVoice voice = new SpeechVoice();
+    private final TreeMap<Long, short[]> quiet = new TreeMap<>(); // the last two quarter seconds, unless they are kept
+    private int since = 2; // quarter seconds since the last loud one
     private short[] frame = new short[SpeechMeter.FRAME]; // being filled
     private int filled, skip; // samples it already has, and samples to drop first
     private long next = -1, late = Long.MAX_VALUE;
@@ -370,14 +368,14 @@ public class RecorderService extends Service {
         if (++to.lesson > 240) { to.teach(false); changed.run(); } // forgotten after a minute
       }
       // Half a second on both sides of speech is kept as well.
-      for (int i = 0; i < 4; i++) { sound[i] = sound[i + 1]; measured[i] = measured[i + 1]; own[i] = own[i + 1]; number[i] = number[i + 1]; }
-      sound[4] = pcm; own[4] = to.teaching; measured[4] = meter.copy(); number[4] = next++;
-      if (sound[2] == null) return;
-      boolean loud = false;
-      for (SpeechMeter m : measured) loud |= m != null && m.loud;
-      if (loud) try { to.sender.store.put(number[2], sound[2]); }
-      catch (IOException e) { to.sender.problem = "space"; }
-      to.sender.add(number[2], measured[2], loud, own[2]);
+      since = meter.loud ? 0 : since + 1;
+      boolean near = since <= 2;
+      quiet.put(next, pcm);
+      try {
+        if (near) for (; !quiet.isEmpty(); quiet.pollFirstEntry()) to.sender.store.put(quiet.firstKey(), quiet.firstEntry().getValue());
+      } catch (IOException e) { to.sender.problem = "space"; }
+      if (quiet.size() > 2) quiet.pollFirstEntry();
+      to.sender.add(next++, meter, voice.describe(pcm), near, to.teaching);
     }
   }
 }

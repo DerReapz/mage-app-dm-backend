@@ -3,28 +3,33 @@
 let handle!: (request: Request) => Promise<Response>;
 const { serve } = Deno;
 Deno.serve = ((served: typeof handle) => { handle = served; }) as unknown as typeof Deno.serve;
-await import("./index.ts");
+const { review } = await import("./index.ts");
 Deno.serve = serve;
 const equal = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw Error(`${JSON.stringify(a)} is not ${JSON.stringify(b)}`); };
 
 let allowed: unknown, service: () => Response, sent: FormData | null, calls: [string, Record<string, unknown>][], refuse = false, auth = "";
+let heard: () => Response | Promise<Response>, keys: Record<string, (string | null)[]>, looking: Promise<void> | null; // for looking back
+Object.assign(globalThis, { EdgeRuntime: { waitUntil(work: Promise<void>) { looking = work; } } });
 const server = Deno.serve({ port: 0, hostname: "127.0.0.1", onListen() {} }, async (r) => {
   const path = new URL(r.url).pathname;
   if (path === "/openai") { auth = r.headers.get("authorization") || ""; sent = await r.formData(); return service(); }
   if (refuse) return Response.json({ code: "28000" }, { status: 403 });
-  calls.push([path.split("/").pop()!, await r.json()]);
-  return path.endsWith("speech_accept") ? Response.json(allowed) : new Response(null, { status: 204 });
+  const name = path.split("/").pop()!;
+  calls.push([name, await r.json()]); keys[name] = [r.headers.get("apikey"), r.headers.get("authorization")];
+  if (name === "speech_heard") return heard();
+  return name === "speech_accept" ? Response.json(allowed) : new Response(null, { status: 204 });
 });
 const base = `http://127.0.0.1:${server.addr.port}`;
 const pass = "a".repeat(64), span = "11111111-1111-4111-8111-111111111111";
 const go = { state: "go", seconds: 2, names: ["Mara <Voss>", "Ada\nL"] };
 async function send(body: BodyInit = new Uint8Array(900), headers: Record<string, string> = {}, method = "POST") {
-  sent = null; calls = [];
+  sent = null; calls = []; keys = {}; looking = null;
   const r = await handle(new Request("http://x/", { method, headers: { "x-mage-pass": pass, "x-mage-span": span, "content-type": "audio/mp4", apikey: "k", ...headers }, ...(method === "POST" && { body }) }));
   return [r.status, await r.json()];
 }
 const test = (name: string, fn: () => Promise<void>) => Deno.test({ name, sanitizeOps: false, sanitizeResources: false, fn: async () => {
   Deno.env.set("SUPABASE_URL", base); Deno.env.set("TRANSCRIBE_URL", base + "/openai"); Deno.env.set("OPENAI_API_KEY", "sk-test");
+  Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "secret"); Deno.env.delete("SUPABASE_SECRET_KEYS"); heard = () => Response.json(null);
   allowed = go; refuse = false; service = () => Response.json({ text: " The door creaks open. " }); await fn(); } });
 
 test("saves what was said, with names as hints", async () => {
@@ -48,9 +53,9 @@ test("refuses a bad pass before paying for anything", async () => {
   equal((await send(undefined, {}, "PUT"))[0], 405);
 });
 test("opening its address tells whether setup is complete", async () => {
-  equal(await send(undefined, {}, "GET"), [200, { ready: true }]);
+  equal(await send(undefined, {}, "GET"), [200, { ready: true, voices: true }]);
   Deno.env.delete("OPENAI_API_KEY");
-  equal(await send(undefined, {}, "GET"), [200, { ready: false, missing: "OPENAI_API_KEY" }]); equal([sent, calls.length], [null, 0]);
+  equal(await send(undefined, {}, "GET"), [200, { ready: false, missing: "OPENAI_API_KEY", voices: true }]); equal([sent, calls.length], [null, 0]);
 });
 test("refuses more audio than was claimed", async () => {
   equal((await send(new Uint8Array(400_000)))[0], 413); equal(sent, null);
@@ -63,5 +68,83 @@ test("explains problems and keeps the speech for later", async () => {
   equal(await problem(429, "{}"), [503, "busy"]); equal(await problem(500, "x"), [503, "busy"]);
   equal(await problem(400, '{"error":"audio too short"}'), [200, null]);
   Deno.env.delete("OPENAI_API_KEY"); equal((await send())[0], 503); equal(sent, null);
+});
+
+// Three people taking turns around a table. Every phone hears everyone, and its owner
+// `closer` dB louder. The database got every fifth line wrong.
+let seed = 7;
+const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647, stray = (by: number) => by * Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+const voice = [0, 1, 2].map(() => Array.from({ length: 12 }, () => stray(0.6)));
+function table({ closer = 8, kept = true, turns = 40 } = {}) {
+  const heard: Parameters<typeof review>[0]["heard"] = [], lines: Parameters<typeof review>[0]["lines"] = [];
+  for (let turn = 0, at = 1000; turn < turns; turn++, at += 20) {
+    const who = Math.floor(random() * 3);
+    for (let f = at; f < at + 16; f++) {
+      const word = voice[who].map((v) => v + stray(0.85)), loud = -38 + stray(3);
+      for (let x = 0; x < 3; x++) heard.push([f, x, loud + (x === who ? closer : 0) + stray(1.5), 14 + 4 * who + stray(1.5),
+        String.fromCharCode(...word.map((v) => Math.max(40, Math.min(120, 80 + Math.round(6 * (v + stray(0.3))))))), false]);
+    }
+    lines.push([`${who}${turn % 5 ? "" : "!"}${turn}`, at, at + 15, turn % 5 ? who : (who + 1) % 3, false, false]);
+  }
+  return { upto: 1000 + turns * 20, phones: [0, 1, 2].map((p) => ({ id: `p${p}`, quiet: -62, since: 0, kept: kept ? { sound: voice[p], pitch: 14 + 4 * p } : null, taught: null as Parameters<typeof review>[0]["phones"][0]["taught"] })), heard, lines };
+}
+const wrong = (t: ReturnType<typeof table>) => t.lines.filter(([id]) => id[1] === "!").map(([id]) => ({ span: id, speaker: `p${id[0]}` }));
+
+test("looks back with the project's own key while the speech service writes", async () => {
+  const t = table(); allowed = { ...go, look: "recording" }; heard = () => Response.json(t);
+  equal(await send(), [200, { state: "done" }]); await looking;
+  equal(calls.map(([name]) => name).sort(), ["speech_accept", "speech_heard", "speech_learned", "speech_save"]);
+  equal([keys.speech_accept, keys.speech_save], [["k", null], ["k", null]]);
+  equal([keys.speech_heard, keys.speech_learned], [["secret", "Bearer secret"], ["secret", "Bearer secret"]]);
+  const { p_transcript, p_upto, p_names, p_sure, p_voices } = calls.find(([name]) => name === "speech_learned")![1];
+  equal([p_transcript, p_upto, p_names, p_sure, (p_voices as unknown[]).length], ["recording", t.upto, wrong(t), { p0: true, p1: true, p2: true }, 9]);
+  equal((p_voices as { speaker: string; phone: string; pitch: number | null }[]).every((v) => (v.pitch !== null) === (v.speaker === v.phone)), true); // kept once, on their own phone
+});
+test("the text does not wait for looking back, and is safe if that fails", async () => {
+  let answer!: (r: Response) => void;
+  allowed = { ...go, look: "recording" }; heard = () => new Promise((done) => { answer = done; });
+  const began = Date.now();
+  equal([await send(), Date.now() - began < 5000], [[200, { state: "done" }], true]); answer(new Response("{}")); await looking;
+  for (const bad of [() => new Response("x", { status: 500 }), () => Response.json(null), () => Response.json({ phones: null }), () => Response.json({ upto: 5, phones: [], heard: [], lines: [] }), () => new Response("{")]) {
+    heard = bad; equal(await send(), [200, { state: "done" }]); await looking;
+    equal(calls.map(([name]) => name).sort(), ["speech_accept", "speech_heard", "speech_save"]);
+  }
+});
+test("knows both kinds of project keys, and works without", async () => {
+  allowed = { ...go, look: "recording" }; Deno.env.delete("SUPABASE_SERVICE_ROLE_KEY"); Deno.env.set("SUPABASE_SECRET_KEYS", '{"default":"sb_secret_x"}');
+  await send(); await looking; equal(keys.speech_heard, ["sb_secret_x", null]);
+  for (const none of ["", "{", "{}"]) {
+    Deno.env.set("SUPABASE_SECRET_KEYS", none); equal(await send(), [200, { state: "done" }]); await looking; equal(keys.speech_heard, undefined);
+    equal(await send(undefined, {}, "GET"), [200, { ready: true, voices: false }]);
+  }
+});
+test("knows a kept voice by its sound alone", async () => {
+  const t = table({ closer: 0 }), found = review(t)!;
+  equal([found.names, found.sure], [wrong(t), { p0: true, p1: true, p2: true }]);
+  // A phone next to the wrong person does not change whose voice it is.
+  const moved = table({ closer: 0 }); for (const h of moved.heard) if (h[1] === 1) h[2] += 6;
+  equal(review(moved)!.names, wrong(moved));
+});
+test("goes by the nearest phone where no voice is known yet", async () => {
+  const t = table({ kept: false }); equal(review(t)!.names, wrong(t));
+});
+test("leaves alone what the DM or a lesson settled", async () => {
+  const t = table();
+  for (const l of t.lines) if (l[0][1] === "!") { l[4] = l[0].endsWith("0"); l[5] = l[0].endsWith("5"); } // named by the DM, or edited
+  equal(review(t)!.names, []);
+  // Two people read their lines here, so between them the names stay.
+  const taught = table(), lesson = (p: number) => ({ level: [0, 1, 2].map((x) => x === p ? -30 : -38), sound: [0, 1, 2].map(() => voice[p]), pitch: 14 + 4 * p });
+  for (const p of [0, 1]) taught.phones[p].taught = lesson(p);
+  const both = (id: string) => { const [, , , speaker] = taught.lines.find((l) => l[0] === id)!; return +id[0] < 2 && speaker < 2; };
+  equal(review(taught)!.names, wrong(taught).filter(({ span }) => !both(span))); equal(wrong(taught).some(({ span }) => both(span)), true);
+  equal(Object.keys(review(taught)!.sure), ["p2"]);
+  // The words they read aloud are not part of the talk.
+  const reading = table(); for (const h of reading.heard) h[5] = true;
+  equal(review(reading), null);
+});
+test("is not sure of anyone after a few words", async () => {
+  const t = table({ turns: 1 });
+  equal(review(t)!.sure, {});
+  equal(review({ ...t, heard: t.heard.slice(0, 9) }), null);
 });
 Deno.test({ name: "stop", fn: () => server.shutdown() , sanitizeOps: false, sanitizeResources: false });
