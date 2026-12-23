@@ -4,9 +4,9 @@ import { nativeUpdates } from '../lib/appUpdates.js';
 import { version } from '../../package.json';
 
 // Keep this file identical in the player and DM apps.
-// Releases are labelled [full] (public, gpt-fork) and [test] (staging).
+// The full apps carry no label; the test player app is marked [test].
 const channelName=info=>info.channel.startsWith('mage-dm-')?'Mage DM':
-  'Mage Player '+(info.channel==='mage-player-public-v1'?'[full]':'[test]');
+  info.channel.startsWith('mage-player-public-')?'Mage Player':'Mage Player [test]';
 const isApp=available=>available.startsWith('apk-');
 const interval=6*60*60*1000;
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { combine, partnerReady, partners, plan } from './release-plan.mjs';
+import { combine, partner, partnerReady, plan } from './release-plan.mjs';
 
 const live = { version: '2.2.2', source: 'old', code: 100 };
 const base = { sha: 'new', version: '2.2.3', code: 200, run: 5000, live };
@@ -63,5 +63,12 @@ test('neither app publishes a rollback until the other is ready for the same ver
   assert.equal(ask({ next: { ...ready, version: '2.2.2' } }), false);
   assert.equal(ask({ live: { version: '2.2.3', code: 995 } }), false, 'an ordinary release is not a rollback');
   assert.equal(ask({ next: { ...ready, code: 100, minimum: 100 } }), false, 'nor is one abandoned earlier');
-  assert.deepEqual(partners('mage-player-public-apk').map(p => p.channel), ['mage-dm-staging-apk']);
+});
+
+test('the full apps roll back together, and so do the test apps', () => {
+  const pairs = [['mage-player-public-apk', 'mage-dm-public-apk'], ['mage-player-staging-apk', 'mage-dm-staging-apk']];
+  for (const [player, dm] of pairs) {
+    assert.deepEqual(partner(player), { repo: 'mage-app-dm-backend', channel: dm });
+    assert.deepEqual(partner(dm), { repo: 'self-attempt-maging-app', channel: player });
+  }
 });
