@@ -160,13 +160,13 @@ export default function SessionsListScreen({ user, updates, onOpenSession, onSig
 
         {sessions.map((s) => (
           <Card key={s.id}>
-            <div onClick={() => onOpenSession(s)} style={{ cursor: 'pointer' }}>
-              <div style={{ fontFamily: 'Cinzel,serif', fontSize: 15, color: G.gold }}>{s.name}</div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', marginTop: 6, alignItems: 'center' }}>
-                <InviteCode code={s.invite_code} />
-                <span style={{ fontFamily: 'Cinzel,serif', fontSize: 10, color: `${G.gold}44` }}>
-                  {new Date(s.created_at).toLocaleDateString()}
-                </span>
+            <div onClick={() => onOpenSession(s)} style={{ fontFamily: 'Cinzel,serif', fontSize: 15, color: G.gold, cursor: 'pointer', paddingBottom: 6 }}>
+              {s.name}
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', alignItems: 'center' }}>
+              <InviteCode code={s.invite_code} />
+              <div onClick={() => onOpenSession(s)} style={{ flex: '1 1 auto', padding: '12px 0', fontFamily: 'Cinzel,serif', fontSize: 10, color: `${G.gold}44`, cursor: 'pointer' }}>
+                {new Date(s.created_at).toLocaleDateString()}
               </div>
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10, justifyContent: 'flex-end' }}>

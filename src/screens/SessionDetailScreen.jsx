@@ -120,7 +120,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
         {loading && <div style={{ color: G.muted, fontStyle: 'italic', textAlign: 'center', marginTop: 24 }}>Loading…</div>}
         {!loading && rows.length === 0 && (
           <div style={{ color: G.goldDim, fontStyle: 'italic', textAlign: 'center', marginTop: 24 }}>
-            No characters yet. Tap the invite code above to copy it, then send it to your players so they can join from Mage Player.
+            No characters yet. Tap the copy symbol beside the invite code above, then send the code to your players so they can join from Mage Player.
           </div>
         )}
 
