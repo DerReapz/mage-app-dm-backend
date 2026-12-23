@@ -207,7 +207,7 @@ export default function TranscriptPanel({ sessionId, sessionName, isDM, userId }
         </p>}
         {!!lines.length && (isDM || lines.some((l) => l.speaker === userId)) && <p style={{ color: G.muted, fontSize: 13, margin: '14px 0 0' }}>
           {!isDM ? 'Tap one of your own lines to correct or delete it.' : active.id === live?.id
-            ? 'Tap a line to correct it or change who spoke. Mage learns from that who is who.' : 'Tap a line to correct it or change who spoke.'}
+            ? 'Tap a line to correct it or change who spoke. Names you change within a few minutes teach Mage who is who.' : 'Tap a line to correct it or change who spoke.'}
         </p>}
         <div ref={endRef} style={{ height: 1 }} />
       </>}

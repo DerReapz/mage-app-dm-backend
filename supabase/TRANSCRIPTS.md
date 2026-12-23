@@ -41,7 +41,7 @@ Do both steps, in any order, before or after updating the apps:
 1. In the [SQL Editor](https://supabase.com/dashboard/project/ivyhhqtonrakxuttmhed/sql/new), run `migrations/020_faster_transcripts.sql`.
 2. In [Edge Functions](https://supabase.com/dashboard/project/ivyhhqtonrakxuttmhed/functions), open `transcribe` and its code, replace all of it with [`functions/transcribe/index.ts`](functions/transcribe/index.ts), and choose **Deploy updates**. Then repeat step 6. If you see 401, JWT verification came back on (step 5).
 
-Everyone reads their three lines once more in the next recording, because 2.4.0 did not keep voices.
+Everyone reads their three lines once more in the next recording, because 2.4.0 did not keep voices. Phones with 2.4.0 and 2.4.1 can record together.
 
 ## Before you record
 
@@ -53,7 +53,7 @@ For good results:
 - Each phone lies on the table right in front of its owner and stays there. Phones pushed to the middle of the table get people mixed up far more often.
 - The first time, one person at a time teaches Mage their voice: three short lines, read from their own seat. Mage remembers it for the next recordings, wherever people sit.
 - If Mage cannot tell which voice is someone's, it asks them to read again. That happens mostly in echoing rooms and with phones in the middle of the table. Reading again in every recording gives the best names, but is not needed.
-- In the first minutes some names may be wrong or change, until Mage has heard everyone. It also learns from every line the DM gives another name.
+- In the first minutes some names may be wrong or change, until Mage has heard everyone. If someone keeps getting another name, the DM gives a few of their lines the right one within eight minutes, or that person reads their lines again. Mage learns from both for the rest of the recording.
 - Music stays quiet. In tests, music that was clearly audible did little harm (see below). Music as loud as talking did.
 - If two people talk at once, each gets a line of their own, but often only one of them is understood well.
 - Phones may lock and other apps may be open. If Android closes Mage, it starts listening again by itself. Where that isn't possible, a notification says "Mage stopped listening". Tap it to carry on.
@@ -73,6 +73,8 @@ Every phone hears everyone, so the database compares them. Times count in frames
 
 **Looking back.** Several minutes of talk tell better who is who than one moment does. So now and then, while it waits for OpenAI, the function sorts the last eight minutes into voices, whoever they belong to. It then works out whose voice each one is, from what was kept, whose phone it is loudest on, and what the DM corrected. The database uses the result for what follows, and gives earlier lines another name where that is certain. Lines that the DM named or anyone edited never change by themselves.
 
+A line that the DM gives another name within eight minutes shows for the rest of the recording whose voice that is. One such line settles a doubt. Several count for more than everything else.
+
 ## How well it works
 
 A real table will differ. The DM can change who said a line with two taps.
@@ -81,20 +83,34 @@ These are recorded meetings with known words, most of 4 to 7 people, played thro
 
 | | 2.4.0, everyone reads | 2.4.1, everyone reads | Mage knows everyone from before | One person never read | Nobody ever read |
 | --- | --- | --- | --- | --- | --- |
-| Game, phones in front of their owners | 88% | 98% | 97% | 93% | 96% |
-| Busy meeting, phones in front of their owners | 84% | 97% | 93% | 93% | 90% |
+| Game, phones in front of their owners | 88% | 98% | 96% | 93% | 96% |
+| Busy meeting, phones in front of their owners | 83% | 97% | 93% | 93% | 90% |
 | Two or three people | 94% | 99% | 98% | 97% | 95% |
 | Background music | 89% | 98% | 97% | 97% | 94% |
 | Loud background | 81% | 96% | 92% | 95% | 82% |
 | Some phones far more sensitive than others | 86% | 98% | 91% | 93% | 88% |
 | People leaning and turning a lot | 75% | 95% | 87% | 93% | 76% |
 | Echoing room | 73% | 95% | 85% | 92% | 63% |
-| Phones in the middle of the table | 64% | 95% | 80% | 89% | 32% |
+| Phones in the middle of the table | 65% | 95% | 78% | 89% | 32% |
 | Three devices shared by everyone | 70% | 88% | 62% | 84% | 18% |
 
 While names settle, during the first minute, fewer are right: about 75% if Mage knows everyone from before. Between 4% and 9% of the words also appear under a second name. Someone without a phone is credited to a neighbour.
 
-The meetings are from Microsoft's [NOTSOFAR-1](https://huggingface.co/datasets/microsoft/NOTSOFAR). The 12 numbers were worked out from those and from the [AMI corpus](https://groups.inf.ed.ac.uk/ami/corpus/). Both are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). For the game, the same sentences were put in a new order, with one storyteller and little interrupting. Half of the recordings were set aside while tuning, and score as well as the other half.
+If nobody reads again, now and then someone's voice is taken for another person's: 7 in 83 people with phones in front of their owners, 22 in 83 with phones in the middle. Mage does not always notice. That person reading their lines again puts it right almost every time. Up to five of their lines corrected by the DM do so for 11 in 12 people at the games, and for 18 in 25 in the busy meetings. When the DM corrected about three wrong lines early on, the right names rose from 83% to 89% for the rest of 18-minute recordings.
+
+The finished text of the same games and meetings, with an open speech model in the place of OpenAI's that answers within about a second:
+
+| | 2.4.0, everyone reads | 2.4.1, everyone reads | Mage knows everyone from before |
+| --- | --- | --- | --- |
+| Game: mistakes per 100 words | 32 | 17 | 29, and 20 after two minutes |
+| Busy meeting: mistakes per 100 words | 55 | 42 | 55 |
+| Game: right order when the speaker changes | 95% | 98% | 97% |
+| Busy meeting: right order when the speaker changes | 73% | 77% | 78% |
+| A line appears after its last word | 9.5 s | 4.4 s | 4.4 s |
+
+A mistake is a word that is misheard, missing or extra, and a word under the wrong name counts as two. In the meetings people talk at once all the time. Noise filters and a higher sound quality did not make the text any better, so the sound goes to OpenAI as the phone hears it. What helps is to leave out the moments before and after a line in which someone else speaks.
+
+The meetings are from Microsoft's [NOTSOFAR-1](https://huggingface.co/datasets/microsoft/NOTSOFAR). The 12 numbers were worked out from those and from the [AMI corpus](https://groups.inf.ed.ac.uk/ami/corpus/). Both are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). For the game, the same sentences were put in a new order, with one storyteller and little interrupting. Half of the recordings, with other people, were set aside while tuning, and score as well as the other half.
 
 ## Limits and privacy
 
@@ -103,7 +119,7 @@ The meetings are from Microsoft's [NOTSOFAR-1](https://huggingface.co/datasets/m
 - Sound is never stored on the server. OpenAI [says](https://developers.openai.com/api/docs/guides/your-data) it neither keeps sound sent to this service nor trains on it.
 - A phone without a connection keeps unsent speech in the app's private storage, then deletes it once it is sent or 24 hours after the recording ends.
 - Everyone in the chronicle can read its transcripts. The DM can correct, reassign or delete any line, and players their own.
-- What the phones report about loudness and sound is deleted after eight minutes. The patterns of a recording are deleted once every phone has reported, or a day after it ends.
+- What the phones report about loudness and sound is deleted after eight minutes, except for lines that the DM gave to someone. That and the patterns of a recording are deleted once it has ended and every phone has reported, or a day after it ends.
 - Of each voice, 13 numbers are kept for the next recordings: its pitch and how it sounds. They are not a recording and cannot be played, but they do describe a person's voice. The apps cannot read them, not even the DM's. They are deleted when that person taps **Forget my voice** under Transcripts, or deletes their account.
 - Tables are only readable through row security. Phones change them through functions that check the pass, of which only a hash is stored.
 

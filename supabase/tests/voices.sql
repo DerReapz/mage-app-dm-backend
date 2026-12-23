@@ -87,6 +87,12 @@ select pg_temp.fails('select learn_voice(null,null,null,null,null,null,null)','p
 reset role; set local role anon; select pg_temp.me(null);
 select pg_temp.fails('select my_voice()','permission denied%'); select pg_temp.fails('select * from kept_voices','permission denied%');
 select pg_temp.fails(format('select speech_heard(%L)',pg_temp.got('t')),'permission denied%');
+reset role;
+select pg_temp.is('who may call what: '||who,(select string_agg(proname,' ' order by proname) from pg_proc where pronamespace='public'::regnamespace
+    and has_function_privilege(who,oid,'execute') and (prosrc~'transcript|kept_voices' or proname~'transcript|speech|line|voice|names')),calls)
+  from (values ('anon','speech_accept speech_save speech_tick'),('service_role','speech_heard speech_learned'),
+    ('authenticated','assign_line can_read_transcript delete_line delete_transcript edit_line end_transcript forget_voice join_transcript my_transcripts my_voice rename_transcript speech_accept speech_save speech_tick start_transcript transcript_speakers')) x(who,calls);
+set local role anon;
 
 -- Letters that make no sense do no harm.
 select speech_tick(pg_temp.got(:'bo'),'on',pg_temp.got('f')::bigint+120,-60,jsonb_build_array(jsonb_build_object('f',pg_temp.got('f')::bigint+120,'v','[-40]'::jsonb,'s','x')));
@@ -163,6 +169,33 @@ select pg_temp.is('the last words',(select state from transcript_spans order by 
 select pg_temp.is('voices of the recording are gone',(select count(*)::int from transcript_voices)+(select count(*)::int from transcript_levels),0);
 set local role service_role; select pg_temp.learn(9000000000,'{}','[]'); reset role;
 select pg_temp.is('and stay away',(select count(*)::int from transcript_voices),0);
+
+-- ── What the DM corrected ──
+-- What the phones heard is deleted after eight minutes, but not of lines that the DM gave
+-- to someone. These tell for as long as the recording runs whose voice that is.
+select pg_temp.record(array[:'dm',:'ada',:'bo']::uuid[]);
+create function pg_temp.turn(at integer) returns void language sql as $$ select pg_temp.say('00000000-0000-4000-8000-00000000000a',at,-47,'P'),
+  pg_temp.say('00000000-0000-4000-8000-00000000000b',at,-47,'P'),pg_temp.say('00000000-0000-4000-8000-00000000000c',at,-31,'Y') $$;
+create function pg_temp.silence(at integer) returns void language sql as $$ select pg_temp.say(player_id,at,null) from transcript_members where transcript_id=pg_temp.got('t')::uuid order by 1 $$;
+create function pg_temp.kept() returns text language sql as $$ select string_agg(line||'/'||heard,' ' order by line) from (select (frame-pg_temp.got('f')::bigint)/40 line,count(*) heard from transcript_levels where transcript_id=pg_temp.got('t')::uuid group by 1) l $$;
+select pg_temp.turn(n*40) from generate_series(0,5) n; select pg_temp.silence(240);
+insert into transcript_lines(transcript_id,span_id,speaker,name,at,text) select transcript_id,id,speaker,'Bo',now(),'x' from transcript_spans where transcript_id=pg_temp.got('t')::uuid;
+create function pg_temp.lines_at(numbers integer[]) returns setof uuid language sql as $$ select l.id from transcript_lines l join transcript_spans s on s.id=l.span_id
+  where s.transcript_id=pg_temp.got('t')::uuid and (s.from_f-pg_temp.got('f')::bigint)/40=any(numbers) order by s.from_f $$;
+select pg_temp.is('six lines',(select count(*)::int from pg_temp.lines_at('{0,1,2,3,4,5}')),6);
+select pg_temp.me(:'dm'); select assign_line(l,:'ada') from pg_temp.lines_at('{0,1,2,4}') l;
+select pg_temp.silence(2050); select pg_temp.is('of what is older, only the corrected lines stay, when nobody speaks',pg_temp.kept(),'0/60 1/60 2/60 4/60 5/60');
+select pg_temp.turn(2100),pg_temp.silence(2200); select pg_temp.is('and when someone does',pg_temp.kept(),'0/60 1/60 2/60 4/60 52/60');
+-- Of lines that are corrected later than that nothing is left to learn from.
+select pg_temp.me(:'dm'); select assign_line(l,:'ada') from pg_temp.lines_at('{3,5}') l;
+set local role service_role; select pg_temp.put('heard',speech_heard(pg_temp.got('t')::uuid)::text); reset role;
+select pg_temp.is('the last three tell whose voice that is',(select string_agg(((x->>1)::bigint-pg_temp.got('f')::bigint)/40||case when (x->>4)::boolean then '/'||(x->>3) else '' end,' ' order by x->>1)
+  from jsonb_array_elements(pg_temp.got('heard')::jsonb->'lines') x),'1/1 2/1 4/1 52');
+select pg_temp.is('with what was heard of them',(select string_agg(distinct (((x->>0)::bigint-pg_temp.got('f')::bigint)/40)::text,' ') from jsonb_array_elements(pg_temp.got('heard')::jsonb->'heard') x),'1 2 4 52');
+update transcripts set status='ended',ended_at=to_timestamp((pg_temp.got('f')::bigint+2240)/4.0) where id=pg_temp.got('t')::uuid;
+select pg_temp.say(p,2240,null,upto=>2300,state=>'left') from unnest(array[:'dm',:'ada',:'bo']::uuid[]) p;
+select pg_temp.is('until the recording ends',pg_temp.kept(),null::text);
+delete from transcript_lines where transcript_id=pg_temp.got('t')::uuid;
 
 -- ── The next evening ──
 select pg_temp.record(array[:'dm',:'ada',:'bo']::uuid[]);

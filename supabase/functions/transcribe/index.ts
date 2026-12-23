@@ -121,9 +121,10 @@ interface Heard {
 // From what `speech_heard` tells to what `speech_learned` wants to know.
 export function review({ phones, heard, lines }: Heard) {
   const people: Person[] = phones.map(({ quiet, kept, taught }, who) => ({ quiet, kept, taught: taught && { ...taught, who, frames: 40 } }));
-  const frames: Frame[] = [];
+  const frames: Frame[] = [], corrected = lines.filter(([, , , speaker, named]) => named && speaker >= 0);
   for (let i = 0; i < heard.length;) {
-    const at = heard[i][0], q: Frame = { at, level: phones.map((p) => at < p.since ? undefined : null), sound: phones.map(() => null), pitch: null };
+    const at = heard[i][0], line = corrected.find(([, from, to]) => at >= from && at <= to);
+    const q: Frame = { at, who: line ? line[3] : STRANGER, level: phones.map((p) => at < p.since ? undefined : null), sound: phones.map(() => null), pitch: null };
     let speech = false, lesson = false, clearest = -Infinity;
     for (; i < heard.length && heard[i][0] === at; i++) {
       const [, x, loud, pitch, sound, reading] = heard[i], quiet = phones[x].quiet, level = Math.max(loud, quiet);
@@ -136,9 +137,10 @@ export function review({ phones, heard, lines }: Heard) {
     // What people read aloud is in `taught`, and not part of the talk.
     if (speech && !lesson && q.level.filter((l) => l !== undefined).length > 1) frames.push(q);
   }
-  // Many phones make more work, and the time for it is limited.
-  const recent = frames.slice(-Math.floor(20_000 / phones.length));
-  const found = sortVoices(recent, people, lines.filter(([, , , speaker, named]) => named && speaker >= 0));
+  // Many phones make more work, and the time for it is limited. What the DM corrected
+  // comes first, then what was said last.
+  const most = Math.floor(20_000 / phones.length) - frames.filter((q) => q.who >= 0).length;
+  const recent = frames.filter((q, i) => q.who >= 0 || i >= frames.length - most), found = sortVoices(recent, people);
   if (!found) return null;
 
   const voices: unknown[] = [], names: { span: string; speaker: string }[] = [], sure: Record<string, boolean> = {};
@@ -151,7 +153,8 @@ export function review({ phones, heard, lines }: Heard) {
     if (!taught && spoke >= 40 && lead < DOUBT && frames.length >= 480) sure[id] = false;
   }
   // A line gets another name if that is certain for most of it, unless both people
-  // taught their voices here. Then what the database knows is as good.
+  // taught their voices here. Then what the database knows is as good. If the DM gave
+  // another line at the same moment to someone, that moment tells nothing about this one.
   const moment = new Map(recent.map((q, i) => [q.at, i]));
   for (const [id, from, to, speaker, named, edited] of lines) {
     if (named || edited) continue;
@@ -161,7 +164,7 @@ export function review({ phones, heard, lines }: Heard) {
       const i = moment.get(f);
       if (i === undefined) continue;
       all++;
-      if (found.who[i] >= 0 && found.margin[i] >= 4) votes[found.who[i]]++;
+      if (found.who[i] >= 0 && found.margin[i] >= 4 && recent[i].who < 0) votes[found.who[i]]++;
     }
     const best = votes.indexOf(Math.max(...votes));
     if (best !== speaker && votes[best] > all / 2 && found.lead[best] >= CLEAR && !(people[best].taught && speaker >= 0 && people[speaker].taught)) names.push({ span: id, speaker: phones[best].id });
@@ -182,7 +185,8 @@ const CLEAR = 2, DOUBT = 4, SURE = 8;
 
 type Level = number | null | undefined; // null: too soft to report, undefined: that phone was not listening
 type Sound = ArrayLike<number> | null;
-export interface Frame { at: number; level: Level[]; sound: Sound[]; pitch: number | null }
+// `who` of a frame, and of a voice until it has a name, is who the DM said was speaking.
+export interface Frame { at: number; who: number; level: Level[]; sound: Sound[]; pitch: number | null }
 export interface Voice { who: number; frames: number; level: (number | null)[]; sound: Sound[]; pitch: number | null; taught?: Voice }
 export interface Person { quiet: number; kept: { sound: Sound; pitch: number | null } | null; taught: Voice | null }
 
@@ -199,6 +203,7 @@ function middle(list: number[]) {
 
 // Moments that may be one voice, added up by phone.
 class Pile {
+  who = STRANGER;
   frames = 0;
   pieces = 1;
   pitches: number[] = [];
@@ -218,20 +223,23 @@ class Pile {
     }
   }
   join(other: Pile) {
+    this.who = Math.max(this.who, other.who);
     this.frames += other.frames; this.pieces += other.pieces; this.pitches.push(...other.pitches);
     for (let x = 0; x < this.level.length; x++) {
       this.level[x] += other.level[x]; this.heard[x] += other.heard[x]; this.clear[x] += other.clear[x];
       for (let d = 0; d < SOUNDS; d++) this.sound[x][d] += other.sound[x][d];
     }
   }
-  voice(who = STRANGER): Voice {
-    return { who, frames: this.frames, pitch: middle(this.pitches), level: this.level.map((l, x) => this.heard[x] ? l / this.heard[x] : null),
+  voice(): Voice {
+    return { who: this.who, frames: this.frames, pitch: middle(this.pitches), level: this.level.map((l, x) => this.heard[x] ? l / this.heard[x] : null),
       sound: this.sound.map((s, x) => this.clear[x] >= 3 ? s.map((v) => v / this.clear[x]) : null) };
   }
 }
 
-// How much worse one voice explains two piles than two voices do.
+// How much worse one voice explains two piles than two voices do. What the DM said
+// comes first.
 function apart(a: Pile, b: Pile) {
+  if (a.who >= 0 && b.who >= 0) return a.who === b.who ? -1 : Infinity;
   let shift = 0, phones = 0, level = 0, sound = 0, clear = 0;
   for (let x = 0; x < a.level.length; x++) if (a.heard[x] && b.heard[x]) { shift += a.level[x] / a.heard[x] - b.level[x] / b.heard[x]; phones++; }
   shift /= phones || 1;
@@ -251,9 +259,10 @@ function gather(frames: Frame[], quiet: number[], count: number): Voice[] {
   const piles: Pile[] = [];
   frames.forEach((q, i) => {
     const last = piles[piles.length - 1];
-    const goesOn = last && last.frames < 6 && q.at - frames[i - 1].at <= 1;
-    if (!goesOn) piles.push(new Pile(quiet.length));
-    piles[piles.length - 1].add(q, quiet);
+    const goesOn = last && last.frames < 6 && q.at - frames[i - 1].at <= 1 && last.who === q.who;
+    const pile = goesOn ? last : new Pile(quiet.length);
+    if (!goesOn) { pile.who = q.who; piles.push(pile); }
+    pile.add(q, quiet);
   });
   const n = piles.length, left = new Set(piles.keys()), near = new Int32Array(n);
   const far = piles.map(() => new Float64Array(n).fill(Infinity));
@@ -370,11 +379,11 @@ function sounds(voices: Voice[], n: number) {
 }
 
 // Whose voice is each of these? People are louder on their own phone, sound as they did
-// when they read their lines, and are who the DM said they are. For every way to name
-// the voices, `price` works out how unlikely they would be, and the least unlikely wins.
-// How much people, phones and rooms differ was measured with recorded meetings, where
-// people also turned their heads and phones differed.
-function whose(voices: Voice[], people: Person[], said: number[][]) {
+// when they read their lines, and are who the DM said they are (`said`: how much that
+// counts). For every way to name the voices, `price` works out how unlikely they would
+// be, and the least unlikely wins. How much people, phones and rooms differ was measured
+// with recorded meetings, where people also turned their heads and phones differed.
+function whose(voices: Voice[], people: Person[], said: number[]) {
   const n = people.length, count = voices.length, both = n + count, size = n + SOUNDS + 1; // `both`: a voice without a name is a person of its own
   const taught = people.map((p) => p.taught), level = patterns([...voices, ...some(taught)], n), sound = sounds(voices, n);
 
@@ -405,9 +414,7 @@ function whose(voices: Voice[], people: Person[], said: number[][]) {
     for (let i = 0; i < count; i++) {
       const p = who[i], to = (p < 0 ? n + i : p) * size, from = i * size;
       if (p < 0) c += 12 * Math.min(1, frames[i] / 6);
-      let others = 0;
-      for (let q = 0; q < n; q++) if (q !== p) others += said[i][q];
-      c += Math.min(others, 12);
+      if (voices[i].who !== p) c += said[i];
       for (let d = 0; d < size; d++) { const k = counts[from + d], v = value[from + d]; weight[to + d] += k; sum[to + d] += k * v; c += k * v * v / 2; }
     }
     // How sensitive each phone is and how much louder people are on their own: 7.5 dB or so.
@@ -485,26 +492,25 @@ function whose(voices: Voice[], people: Person[], said: number[][]) {
   return { who: best, lead };
 }
 
-// Sorts what was said between the people whose phones listen. `corrected` are lines
-// whose speaker the DM changed.
-export function sortVoices(frames: Frame[], people: Person[], corrected: Heard["lines"] = []) {
+// Sorts what was said between the people whose phones listen.
+export function sortVoices(frames: Frame[], people: Person[]) {
   const n = people.length, quiet = people.map((p) => p.quiet);
   if (n < 2 || frames.length < 8) return null;
   const first = refine(frames, quiet, gather(frames, quiet, n + (n > 3 ? 2 : 1)), 8), count = first.voices.map(() => 0);
   for (const v of first.voice) count[v]++;
   const lasting = [...count.keys()].filter((v) => count[v] >= 6);
   if (!lasting.length) return null;
-  const said = first.voices.map(() => Array(n).fill(0));
-  for (const [, from, to, speaker] of corrected) {
-    const votes = first.voices.map(() => 0);
-    frames.forEach((q, i) => { if (q.at >= from && q.at <= to) votes[first.voice[i]]++; });
-    const most = Math.max(...votes);
-    said[votes.indexOf(most)][speaker] += Math.min(most / 2, 4); // enough to settle a doubt, and three lines to change what seemed clear
-  }
+  // One line that the DM gave to someone settles a doubt, but may be a mistake. Several
+  // are not, so they count for much more than their number.
+  const said = first.voices.map(({ who }, v) => {
+    const at = frames.filter((q, i) => who >= 0 && q.who === who && first.voice[i] === v).map((q) => q.at);
+    const lines = at.filter((f, i) => !i || f - at[i - 1] > 4).length;
+    return lines * Math.min(at.length, 6 * lines);
+  });
   const parts = lasting.map((v) => ({ ...first.voices[v], frames: count[v] })), { who, lead } = whose(parts, people, lasting.map((v) => said[v]));
 
   // One voice for each person now, and once more who speaks when.
-  const voices: Voice[] = parts.filter((_, i) => who[i] < 0);
+  const voices: Voice[] = parts.filter((_, i) => who[i] < 0).map((v) => ({ ...v, who: STRANGER }));
   people.forEach(({ taught }, p) => {
     const mine = parts.filter((_, i) => who[i] === p), frames = total(mine.map((v) => v.frames));
     if (taught) { voices.push({ ...taught, taught }); return; }

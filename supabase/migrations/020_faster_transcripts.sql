@@ -127,6 +127,15 @@ language sql security definer set search_path='' as $$
   on conflict(speaker) do update set sound=excluded.sound,pitch=excluded.pitch,read_at=excluded.read_at;
 $$;
 
+-- Looking back takes the last eight minutes, and what was heard of lines that the DM gave
+-- to someone. Once decided, everything else that is older is deleted.
+create or replace function public.drop_levels(p_id uuid,p_since bigint,p_decided bigint) returns void
+language sql security definer set search_path='' as $$
+  delete from public.transcript_levels l where transcript_id=p_id and frame>p_since-1920 and frame<=p_decided-1920
+    and not exists(select from public.transcript_spans s join public.transcript_lines n on n.span_id=s.id
+      where s.transcript_id=p_id and s.from_f between l.frame-100 and l.frame and s.to_f>=l.frame and n.named);
+$$;
+
 -- Finds the speaker of every frame up to p_to. All phones have reported up to
 -- p_seen, and what lies between helps to decide. Unlike in 019 it compares how the
 -- voices sound and decides sooner.
@@ -160,7 +169,7 @@ begin
     -- Nothing was said until the next report, so skip ahead to it.
     update public.transcript_progress set decided=p_to where transcript_id=p_id;
     perform public.close_spans(p_id,p_to);
-    delete from public.transcript_levels where transcript_id=p_id and frame<=p_to-1920;
+    perform public.drop_levels(p_id,since,p_to);
     return;
   end if;
   lo := nxt-8; hi := least(p_to,nxt+199); nf := (least(hi+3,p_seen)-lo+1)::integer;
@@ -361,8 +370,7 @@ begin
   update public.transcript_progress set decided=hi,spoken=spoken+talk,look_at=case when reading then least(look_at,spoken) else look_at end
     where transcript_id=p_id;
   perform public.close_spans(p_id,hi);
-  -- Looking back takes the last eight minutes.
-  delete from public.transcript_levels where transcript_id=p_id and frame<=hi-1920;
+  perform public.drop_levels(p_id,since,hi);
 end $$;
 
 -- ── Looking back ──────────────────────────────────────────────────────────
@@ -377,7 +385,8 @@ language sql security definer set search_path='' as $$
   update public.transcript_progress set fresh=spoken,look_at=least(look_at,spoken+12) where transcript_id=p_id
 $$;
 
--- What the phones heard in the last eight minutes. Only for the function.
+-- What the phones heard in the last eight minutes, and of the last three lines before
+-- that which the DM gave to each person while it was still there. Only for the function.
 create or replace function public.speech_heard(p_transcript uuid) returns jsonb
 language sql stable security definer set search_path='' as $$
   with g as (select decided from public.transcript_progress where transcript_id=p_transcript),
@@ -388,18 +397,25 @@ language sql stable security definer set search_path='' as $$
       'level',jsonb_agg(v.level order by q.place),'sound',jsonb_agg(case when v.sounds>=6 then v.sound end order by q.place)) voice
     from phone p cross join phone q
     left join public.transcript_voices v on v.transcript_id=p_transcript and v.speaker=p.id and v.phone=q.id and v.weight>0
-    group by p.id having bool_or(v.phone=p.id and v.weight>=8))
+    group by p.id having bool_or(v.phone=p.id and v.weight>=8)),
+  told as (select * from (select s.id,s.from_f,s.to_f,row_number() over (partition by l.speaker order by s.from_f desc) latest
+      from public.transcript_lines l join public.transcript_spans s on s.id=l.span_id,g
+      where l.transcript_id=p_transcript and l.named and l.speaker is not null and s.from_f<=g.decided-1920
+        and exists(select from public.transcript_levels v where v.transcript_id=p_transcript and v.frame between s.from_f and s.to_f)) l where latest<=3),
+  spoken as (select id from told union all select s.id from public.transcript_spans s,g
+    where s.transcript_id=p_transcript and s.state<>'open' and s.from_f>g.decided-1920 and s.to_f<=g.decided)
   select jsonb_build_object('upto',(select decided from g),
     'phones',(select jsonb_agg(jsonb_build_object('id',p.id,'quiet',p.quiet,'since',p.since,'taught',taught.voice,
         'kept',case when taught.id is null then (select jsonb_build_object('sound',k.sound,'pitch',k.pitch) from public.kept_voices k where k.speaker=p.id) end)
         order by p.place) from phone p left join taught on taught.id=p.id),
     'heard',(select coalesce(jsonb_agg(jsonb_build_array(l.frame,p.place,l.level,l.tone,l.sound,l.own) order by l.frame),'[]')
-      from public.transcript_levels l join phone p on p.id=l.phone,g where l.transcript_id=p_transcript and l.frame>g.decided-1920 and l.frame<=g.decided),
+      from public.transcript_levels l join phone p on p.id=l.phone,g where l.transcript_id=p_transcript and l.frame<=g.decided
+        and (l.frame>g.decided-1920 or exists(select from told where l.frame between from_f and to_f))),
     -- Lines, with who is said to have spoken, and whether a person has said so
     'lines',(select coalesce(jsonb_agg(jsonb_build_array(s.id,s.from_f,s.to_f,coalesce(p.place,-1),coalesce(l.named,false),coalesce(l.edited,false))),'[]')
-      from public.transcript_spans s cross join g left join public.transcript_lines l on l.span_id=s.id
+      from spoken join public.transcript_spans s using(id) left join public.transcript_lines l on l.span_id=s.id
       cross join lateral (select case when l.named then l.speaker else s.speaker end who) w left join phone p on p.id=w.who
-      where s.transcript_id=p_transcript and s.state<>'open' and s.from_f>g.decided-1920 and s.to_f<=g.decided and (w.who is null or p.id is not null)))
+      where w.who is null or p.id is not null))
 $$;
 
 -- What the function found: how each voice is on every phone, whether it is sure of
@@ -692,7 +708,7 @@ end $$;
 
 revoke all on function public.line_pause(bigint,bigint),public.line_answered(uuid,uuid,uuid,bigint,bigint),
   public.others_spoke(uuid,uuid,uuid,bigint),public.close_spans(uuid,bigint),public.decide_speech(uuid,bigint,bigint),
-  public.learn_voice(uuid,uuid,uuid[],real[],real[],real,bigint),public.voice_numbers(text),public.look_soon(uuid),
+  public.drop_levels(uuid,bigint,bigint),public.learn_voice(uuid,uuid,uuid[],real[],real[],real,bigint),public.voice_numbers(text),public.look_soon(uuid),
   public.names_in(text),public.chapter_names(uuid),public.speech_names(uuid,text[]),
   public.speech_heard(uuid),public.speech_learned(uuid,bigint,jsonb,jsonb,jsonb) from public,anon,authenticated;
 grant execute on function public.speech_heard(uuid),public.speech_learned(uuid,bigint,jsonb,jsonb,jsonb) to service_role;

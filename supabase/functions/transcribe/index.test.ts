@@ -75,18 +75,18 @@ test("explains problems and keeps the speech for later", async () => {
 let seed = 7;
 const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647, stray = (by: number) => by * Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
 const voice = [0, 1, 2].map(() => Array.from({ length: 12 }, () => stray(0.6)));
-function table({ closer = 8, kept = true, turns = 40 } = {}) {
+function table({ closer = 8, kept = true, turns = 40, voices = voice } = {}) {
   const heard: Parameters<typeof review>[0]["heard"] = [], lines: Parameters<typeof review>[0]["lines"] = [];
   for (let turn = 0, at = 1000; turn < turns; turn++, at += 20) {
     const who = Math.floor(random() * 3);
     for (let f = at; f < at + 16; f++) {
-      const word = voice[who].map((v) => v + stray(0.85)), loud = -38 + stray(3);
+      const word = voices[who].map((v) => v + stray(0.85)), loud = -38 + stray(3);
       for (let x = 0; x < 3; x++) heard.push([f, x, loud + (x === who ? closer : 0) + stray(1.5), 14 + 4 * who + stray(1.5),
         String.fromCharCode(...word.map((v) => Math.max(40, Math.min(120, 80 + Math.round(6 * (v + stray(0.3))))))), false]);
     }
     lines.push([`${who}${turn % 5 ? "" : "!"}${turn}`, at, at + 15, turn % 5 ? who : (who + 1) % 3, false, false]);
   }
-  return { upto: 1000 + turns * 20, phones: [0, 1, 2].map((p) => ({ id: `p${p}`, quiet: -62, since: 0, kept: kept ? { sound: voice[p], pitch: 14 + 4 * p } : null, taught: null as Parameters<typeof review>[0]["phones"][0]["taught"] })), heard, lines };
+  return { upto: 1000 + turns * 20, phones: [0, 1, 2].map((p) => ({ id: `p${p}`, quiet: -62, since: 0, kept: kept ? { sound: voices[p], pitch: 14 + 4 * p } : null, taught: null as Parameters<typeof review>[0]["phones"][0]["taught"] })), heard, lines };
 }
 const wrong = (t: ReturnType<typeof table>) => t.lines.filter(([id]) => id[1] === "!").map(([id]) => ({ span: id, speaker: `p${id[0]}` }));
 
@@ -131,6 +131,7 @@ test("goes by the nearest phone where no voice is known yet", async () => {
 test("leaves alone what the DM or a lesson settled", async () => {
   const t = table();
   for (const l of t.lines) if (l[0][1] === "!") { l[4] = l[0].endsWith("0"); l[5] = l[0].endsWith("5"); } // named by the DM, or edited
+  const nobody = t.lines.find(([id]) => id[1] !== "!")!; nobody[3] = -1; nobody[4] = true; // the DM said that it was none of them
   equal(review(t)!.names, []);
   // Two people read their lines here, so between them the names stay.
   const taught = table(), lesson = (p: number) => ({ level: [0, 1, 2].map((x) => x === p ? -30 : -38), sound: [0, 1, 2].map(() => voice[p]), pitch: 14 + 4 * p });
@@ -141,6 +142,59 @@ test("leaves alone what the DM or a lesson settled", async () => {
   // The words they read aloud are not part of the talk.
   const reading = table(); for (const h of reading.heard) h[5] = true;
   equal(review(reading), null);
+});
+// The first `count` lines of each of these people, corrected by the DM.
+const correct = (t: ReturnType<typeof table>, count: number, people = [0, 1, 2]) => {
+  for (const p of people) for (const l of t.lines.filter(([id]) => +id[0] === p).slice(0, count)) { l[3] = p; l[4] = true; }
+  return wrong(t).filter(({ span }) => !t.lines.find(([id]) => id === span)![4]);
+};
+test("one corrected line settles whose voice it is, however long ago it was", async () => {
+  // Phones in the middle of the table, nobody has ever read their lines, and more was said
+  // than there is time to look at.
+  const t = table({ closer: 0, kept: false, turns: 500 }); equal(review(t)!.names, []);
+  const rest = correct(t, 1), found = review(t)!, late = ({ span }: { span: string }) => +span.slice(2) > 100;
+  equal(found.names.filter(late), rest.filter(late)); equal(found.sure, { p0: true, p1: true, p2: true });
+});
+test("several corrected lines count more than whose phone is loudest", async () => {
+  // Everyone sits in front of their neighbour's phone.
+  const t = table({ kept: false }); for (const h of t.heard) h[1] = (h[1] + 1) % 3;
+  equal(review(t)!.names.some(({ span, speaker }) => speaker === `p${span[0]}`), false);
+  equal(review(t)!.names.length > 20, true); const rest = correct(t, 4); equal(review(t)!.names, rest);
+});
+test("a corrected line leaves the name of someone who spoke at the same time", async () => {
+  const t = table(), line = t.lines.find(([id]) => id[1] === "!")!, p = +line[0][0], other = [0, 1, 2].find((x) => x !== p && x !== line[3])!;
+  line[3] = p; line[4] = true; t.lines.push(["other", line[1], line[2], other, false, false]);
+  equal(review(t)!.names, wrong(t).filter(({ span }) => span !== line[0]));
+});
+test("corrected lines tell two people apart who sound alike", async () => {
+  const t = table({ closer: 1, kept: false, turns: 100, voices: [voice[0], voice[0].map((v) => v + stray(0.1)), voice[2]] });
+  for (const h of t.heard) h[3] = 14; // the same pitch, too
+  correct(t, 4); const found = new Map(review(t)!.names.map(({ span, speaker }) => [span, speaker]));
+  const lines = t.lines.filter(([id, , , , named]) => !named && id[0] !== "2"), right = lines.filter(([id, , , speaker]) => (found.get(id) ?? `p${speaker}`) === `p${id[0]}`);
+  equal(right.length > lines.length * 0.85, true);
+});
+test("short replies that run into what someone else says tell whose voice it is, too", async () => {
+  // The first person says three short words, each right before the second one speaks. The DM
+  // corrects only these.
+  for (let round = 0; round < 5; round++) {
+    const t = table({ closer: 0, kept: false, turns: 60 }), next = t.lines.filter(([id]) => id[0] === "1").slice(0, 3), from = t.lines.find(([id]) => id[0] === "0")![1];
+    for (const [k, l] of next.entries()) {
+      for (const h of t.heard) if (h[0] >= l[1] && h[0] < l[1] + 3) { const word = t.heard.find((x) => x[0] === from + 3 * k + h[0] - l[1] && x[1] === h[1])!; h[3] = word[3]; h[4] = word[4]; }
+      t.lines.push([`reply ${k}`, l[1], l[1] + 2, 0, true, false]); l[1] += 3;
+    }
+    const theirs = (names: { speaker: string }[]) => names.filter(({ speaker }) => speaker === "p0");
+    equal(theirs(review(t)!.names), theirs(wrong(t)));
+  }
+});
+test("one corrected line does not make a guest without a phone someone else", async () => {
+  const t = table({ voices: [voice[0], voice[1], voice[2].map((v) => 2 * v)] }); t.phones.pop(); t.heard = t.heard.filter((h) => h[1] < 2);
+  for (const l of t.lines) if (l[0][0] === "2") l[3] = -1; else l[3] = +l[0][0];
+  const guest = t.lines.filter(([id]) => id[0] === "2"); guest[0][3] = 0; guest[0][4] = true;
+  equal(review(t)!.names, []);
+});
+test("one mistake by the DM does not turn a clear voice around", async () => {
+  const t = table(), line = t.lines.find(([id]) => id[0] === "0" && id[1] !== "!")!; line[3] = 1; line[4] = true;
+  equal(review(t)!.names, wrong(t));
 });
 test("is not sure of anyone after a few words", async () => {
   const t = table({ turns: 1 });
