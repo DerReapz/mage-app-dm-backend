@@ -1,8 +1,9 @@
 import { describeCharacter, sessionCharacters } from '../lib/characterEdition.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
 import { Card, Header, Toast } from '../components/SharedUI.jsx';
+import InviteCode from '../components/InviteCode.jsx';
 import RewardsPanel from '../components/RewardsPanel.jsx';
 import { useTabs } from '../lib/backButton.js';
 import StoryLogPanel from '../components/StoryLogPanel.jsx';
@@ -14,6 +15,47 @@ const TABS = [
   { id: 'chronicle', label: 'Chronicle',  icon: '✒' },
   { id: 'map',       label: 'Map',        icon: '⬢' },
 ];
+
+// Tabs share a wide screen evenly. When they do not fit, because the screen is
+// small or the text is large, the bar scrolls sideways, as in the player app.
+function TabBar({ active, previous, onChange }) {
+  const G = useTheme();
+  const bar = useRef(null);
+  useEffect(() => {
+    bar.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [active]);
+  return (
+    <nav ref={bar} aria-label="Chronicle" className="tab-bar" style={{
+      display: 'flex', borderBottom: `1px solid ${G.goldFaint}`,
+      background: G.bg, position: 'sticky', top: 0, zIndex: 10,
+      overflowX: 'auto', overflowY: 'hidden', overscrollBehaviorX: 'contain', scrollbarWidth: 'none',
+    }}>
+      {TABS.map((t) => {
+        const on = active === t.id;
+        return (
+          <button
+            key={t.id}
+            onClick={() => onChange(t.id)}
+            aria-current={on ? 'page' : undefined}
+            data-back={t.id === previous ? 'tab' : undefined}
+            style={{
+              flex: '1 0 auto', minWidth: 76, background: 'transparent', border: 'none', cursor: 'pointer',
+              padding: '10px 8px', flexDirection: 'column',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+              borderBottom: `2px solid ${on ? G.gold : 'transparent'}`,
+            }}
+          >
+            <span style={{ fontSize: 14, color: on ? G.gold : G.goldDim, lineHeight: 1 }}>{t.icon}</span>
+            <span style={{
+              fontFamily: 'Cinzel,serif', fontSize: 10, letterSpacing: '.04em', whiteSpace: 'nowrap',
+              color: on ? G.gold : G.muted, textTransform: 'uppercase',
+            }}>{t.label}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
 
 const LAST_TAB_PREFIX = 'mage_dm_session_tab_';
 
@@ -66,38 +108,11 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
     <div style={{ minHeight: '100dvh', background: G.bg, paddingBottom: 40 }}>
       <Header
         title={session.name}
-        subtitle={`Invite code: ${session.invite_code}`}
+        subtitle={<InviteCode code={session.invite_code} />}
         onBack={onBack}
       />
 
-      {/* Section tabs: Characters | Chronicle */}
-      <div style={{
-        display: 'flex', borderBottom: `1px solid ${G.goldFaint}`,
-        background: G.bg, position: 'sticky', top: 0, zIndex: 10,
-      }}>
-        {TABS.map((t) => {
-          const on = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              onClick={() => selectTab(t.id)}
-              data-back={t.id === previousTab ? 'tab' : undefined}
-              style={{
-                flex: 1, background: 'transparent', border: 'none', cursor: 'pointer',
-                padding: '10px 2px', flexDirection: 'column', minWidth: 0,
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-                borderBottom: `2px solid ${on ? G.gold : 'transparent'}`,
-              }}
-            >
-              <span style={{ fontSize: 14, color: on ? G.gold : G.goldDim, lineHeight: 1 }}>{t.icon}</span>
-              <span style={{
-                fontFamily: 'Cinzel,serif', fontSize: 10, letterSpacing: '.04em',
-                color: on ? G.gold : G.muted, textTransform: 'uppercase',
-              }}>{t.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      <TabBar active={tab} previous={previousTab} onChange={selectTab} />
 
       {/* Tab body. Chronicle stays mounted (display:none) so realtime subscription
           and debounced saves survive a tab switch. */}
@@ -105,7 +120,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
         {loading && <div style={{ color: G.muted, fontStyle: 'italic', textAlign: 'center', marginTop: 24 }}>Loading…</div>}
         {!loading && rows.length === 0 && (
           <div style={{ color: G.goldDim, fontStyle: 'italic', textAlign: 'center', marginTop: 24 }}>
-            No characters yet. Share the invite code with your players and have them join from the player app.
+            No characters yet. Tap the copy symbol beside the invite code above, then send the code to your players so they can join from Mage Player.
           </div>
         )}
 
