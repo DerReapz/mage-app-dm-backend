@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTheme } from './context/ThemeContext.jsx';
 import { useAppUpdates } from './components/AppUpdates.jsx';
+import RecordingBar, { useRecordingFeed } from './components/RecordingBar.jsx';
 import { supabase } from './lib/supabase.js';
 import { sessionCharacters } from './lib/characterEdition.js';
 import LoginScreen          from './screens/LoginScreen.jsx';
@@ -9,6 +10,12 @@ import SessionDetailScreen  from './screens/SessionDetailScreen.jsx';
 import CharacterSheetView   from './screens/CharacterSheetView.jsx';
 
 export default function App() {
+  const [uid, setUid] = useState(null);
+  useRecordingFeed(uid);
+  return <><RecordingBar style={{ position: 'sticky', top: 0, zIndex: 150 }} /><Screens onUser={setUid} /></>;
+}
+
+function Screens({ onUser }) {
   const G = useTheme();
   const updates = useAppUpdates();
   const [user,    setUser]    = useState(null);
@@ -26,6 +33,8 @@ export default function App() {
     });
     return () => sub.subscription.unsubscribe();
   }, []);
+
+  useEffect(() => { onUser(user?.id || null); }, [user?.id]);
 
   // Keep an open sheet live. The roster, which has its own subscription, is
   // unmounted while a sheet is shown.

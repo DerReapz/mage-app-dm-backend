@@ -4,8 +4,10 @@ import PairedVersion from '../components/PairedVersion.jsx';
 import { sessionCharacters } from '../lib/characterEdition.js';
 import { useEffect, useState } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
+import { chronicleFilename, saveFile } from '../lib/chronicleExport.js';
 import { lootMissing } from '../lib/loot.js';
 import { supabase } from '../lib/supabase.js';
+import { listTranscripts, readLines, transcriptError, transcriptsMissing } from '../lib/transcripts.js';
 import { Card, ConfirmModal, GoldButton, Header, Label, Toast } from '../components/SharedUI.jsx';
 import InviteCode from '../components/InviteCode.jsx';
 
@@ -56,20 +58,23 @@ export default function SessionsListScreen({ user, updates, onOpenSession, onSig
     // Missing until database update 018; the characters matter more.
     const library = await supabase.from('reward_library').select('kind,item,quantity,note,details,starred').eq('session_id', s.id).order('created_at');
     if (library.error && !lootMissing(library.error)) { toast2(library.error.message); return; }
+    const transcripts = [];
+    try {
+      for (const t of await listTranscripts(s.id)) transcripts.push({ ...t, lines: await readLines(t.id) });
+    } catch (e) { // missing until database update 019
+      if (!transcriptsMissing(e)) { toast2(transcriptError(e)); return; }
+    }
     const payload = {
       session: { id: s.id, name: s.name, invite_code: s.invite_code, created_at: s.created_at },
       characters: data,
       reward_library: library.data || [],
+      transcripts,
       exported_at: new Date().toISOString(),
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url  = URL.createObjectURL(blob);
-    const a    = document.createElement('a');
-    a.href     = url;
-    a.download = `${s.name.replace(/[^a-z0-9]/gi, '_')}_backup.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast2('Backup downloaded');
+    const bytes = new TextEncoder().encode(JSON.stringify(payload, null, 2));
+    try {
+      toast2(await saveFile(chronicleFilename(s.name, new Date(), 'Backup', 'json'), bytes, 'backup', 'application/json'), 5000);
+    } catch (e) { toast2(e.message, 5000); }
   };
 
   const toggleDeletionLock = async (s) => {

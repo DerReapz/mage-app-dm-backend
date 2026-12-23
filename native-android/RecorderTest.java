@@ -1,0 +1,333 @@
+package __PACKAGE__;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import android.content.pm.PackageInfo;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Random;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowWebView;
+
+// Keep this file identical in the player and DM apps.
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 33)
+public class RecorderTest {
+  private static final Random random = new Random(1);
+  private static File folder;
+  private static JSONObject job;
+
+  @Before public void setUp() throws Exception {
+    RecorderService.recorder = null;
+    RecorderService.lost = "";
+    folder = new File(RuntimeEnvironment.getApplication().getNoBackupFilesDir(), "speech");
+    job = new JSONObject().put("url", "https://x.supabase.co").put("key", "k").put("pass", "secret").put("transcript", "t");
+  }
+
+  // A buzz with overtones, like a voice, over a little noise.
+  private static short[] voice(double hz, double loud, int part) {
+    short[] pcm = new short[SpeechMeter.FRAME];
+    for (int i = 0; i < pcm.length; i++) {
+      double t = (part * (long) SpeechMeter.FRAME + i) / (double) SpeechMeter.RATE, x = 0;
+      if (hz > 0) for (int k = 1; k <= 12; k++) x += Math.sin(2 * Math.PI * hz * k * t + k) / k;
+      pcm[i] = (short) (32767 * (loud * x / 3 + 0.0005 * random.nextGaussian()));
+    }
+    return pcm;
+  }
+
+  @Test public void measuresSpeechAboveTheNoise() {
+    SpeechMeter meter = new SpeechMeter();
+    for (int i = 0; i < 20; i++) { meter.measure(voice(0, 0, i)); assertFalse("noise alone", meter.loud); }
+    float quiet = meter.floor;
+    for (double hz : new double[] { 90, 125, 210, 320 }) {
+      meter.measure(voice(hz, 0.1, 5));
+      assertTrue(meter.loud);
+      assertNotNull("" + hz, meter.tone);
+      assertEquals("" + hz, 12 * Math.log(hz / 55) / Math.log(2), meter.tone, 0.7);
+    }
+    float loud = meter.level;
+    meter.measure(voice(320, 0.05, 6));
+    assertEquals("half as strong is 6 dB less", 6, loud - meter.level, 0.5);
+    assertEquals(quiet, meter.floor, 1.5);
+    meter.measure(new short[SpeechMeter.FRAME]);
+    meter.measure(new short[SpeechMeter.FRAME]);
+    assertFalse(meter.loud);
+    assertNull(SpeechMeter.pitch(voice(0, 0, 0)));
+  }
+
+  @Test public void aTalkativeTableStillHasAFloor() {
+    SpeechMeter meter = new SpeechMeter();
+    int loud = 0;
+    for (int i = 0; i < 400; i++) { meter.measure(voice(i % 5 == 4 ? 0 : 130, 0.1, i)); if (meter.loud) loud++; }
+    assertTrue("" + loud, loud > 300 && loud <= 325);
+  }
+
+  @Test public void keepsAndDeletesSpeech() throws Exception {
+    SpeechStore store = new SpeechStore(folder);
+    short[] a = voice(100, 0.1, 0), b = voice(200, 0.1, 1);
+    store.put(6799999999L, a);
+    store.put(6800000001L, b);
+    byte[] all = store.get(6799999999L, 6800000001L);
+    assertEquals(3 * SpeechMeter.FRAME * 2, all.length);
+    assertEquals(a[10], (short) (all[20] & 255 | all[21] << 8));
+    assertEquals("the quiet frame between them", 0, all[SpeechMeter.FRAME * 2 + 20]);
+    assertEquals(b[10], (short) (all[4 * SpeechMeter.FRAME + 20] & 255 | all[4 * SpeechMeter.FRAME + 21] << 8));
+    assertTrue(store.has(6799999999L, 6800000001L));
+    store.deleteBefore(6800000000L);
+    assertEquals(1, folder.list().length);
+    store.clear();
+    assertFalse(folder.exists());
+    assertFalse(store.has(6799999999L, 6800000001L));
+  }
+
+  private static class Fake extends SpeechSender {
+    long time = 1_700_000_000_000L, ahead = 60_000;
+    final List<String> calls = new ArrayList<>();
+    final List<byte[]> sent = new ArrayList<>();
+    JSONObject last;
+    JSONArray spans = new JSONArray();
+    String status = "active", upload = "{\"state\":\"done\"}";
+    int code = 200, uploadCode = 200;
+    long decided;
+    Fake() { super(RecorderTest.job, folder); }
+    @Override protected long clock() { return time; }
+    @Override protected byte[] compress(byte[] pcm) { return null; }
+    @Override protected Answer open(String path, byte[] body, String type, String span) throws IOException {
+      if (code == 0) throw new IOException("offline");
+      calls.add(path.substring(path.lastIndexOf('/') + 1));
+      if (span != null) { sent.add(body); return new Answer(uploadCode, upload); }
+      try { last = new JSONObject(new String(body)); } catch (Exception e) { throw new IOException(e); }
+      if (path.endsWith("speech_save")) return new Answer(204, "");
+      return new Answer(code, code == 200 ? "{\"now\":" + (time + ahead) + ",\"status\":\"" + status + "\",\"decided\":" + decided
+        + ",\"end\":" + (decided + (status.equals("ended") ? 0 : 6)) + ",\"spans\":" + spans + "}" : "{\"code\":\"28000\"}");
+    }
+    void hear(int frames, boolean own) {
+      SpeechMeter meter = new SpeechMeter();
+      for (int i = 0; i < frames; i++) { time += 250; meter.level = -30; meter.floor = -61; meter.tone = 12f; add(frame(), meter, true, own); }
+    }
+    JSONObject report() throws Exception { time += 9000; tick(); return last; }
+  }
+
+  @Test public void reportsLoudnessOnTheServersClock() throws Exception {
+    Fake sender = new Fake();
+    sender.report();
+    assertEquals("follows the server", sender.time + 60000, sender.now());
+    sender.hear(8, true);
+    sender.hear(4, false);
+    JSONArray levels = sender.report().getJSONArray("p_levels");
+    assertEquals(2, levels.length());
+    assertEquals(8, levels.getJSONObject(0).getJSONArray("v").length());
+    assertTrue(levels.getJSONObject(0).getBoolean("own"));
+    assertFalse(levels.getJSONObject(1).has("own"));
+    assertEquals(levels.getJSONObject(0).getLong("f") + 8, levels.getJSONObject(1).getLong("f"));
+    assertEquals("each frame is reported once", 0, sender.report().getJSONArray("p_levels").length());
+    int before = sender.calls.size();
+    sender.time += 4000;
+    sender.tick();
+    assertEquals("rarely in silence", before, sender.calls.size());
+  }
+
+  @Test public void catchesUpAfterLosingTheConnection() throws Exception {
+    Fake sender = new Fake();
+    sender.report();
+    sender.code = 0;
+    sender.hear(3000, false);
+    try { sender.report(); throw new AssertionError("should fail"); } catch (IOException e) { /* offline */ }
+    sender.code = 200;
+    int total = 0, reports = 0;
+    for (; total < 3000 && reports < 5; reports++) {
+      JSONObject r = sender.report();
+      JSONArray levels = r.getJSONArray("p_levels");
+      for (int i = 0; i < levels.length(); i++) total += levels.getJSONObject(i).getJSONArray("v").length();
+      if (total < 3000) assertTrue("only what is reported is settled", r.getLong("p_upto") < sender.frame() - 100);
+    }
+    assertEquals(3000, total);
+    assertEquals(3, reports);
+  }
+
+  private void span(Fake sender, long from, long to) throws Exception {
+    sender.spans.put(new JSONObject().put("id", "s" + from).put("from", from).put("to", to));
+  }
+
+  @Test public void sendsOnlyItsOwnersSpeechThenDeletesIt() throws Exception {
+    Fake sender = new Fake();
+    long at = sender.frame();
+    for (int i = 0; i < 200; i++) sender.store.put(at + i, voice(100, 0.1, i));
+    span(sender, at + 50, at + 60);
+    sender.decided = at + 400;
+    sender.report();
+    assertTrue("needed audio stays", sender.store.has(at + 50, at + 60));
+    sender.upload();
+    assertEquals(1, sender.sent.size());
+    assertEquals(44 + 15 * 8000, sender.sent.get(0).length);
+    assertEquals("RIFF", new String(Arrays.copyOf(sender.sent.get(0), 4)));
+    assertEquals(0, sender.waiting());
+    sender.spans = new JSONArray();
+    sender.report();
+    assertEquals("nothing is kept", 0, folder.list().length);
+  }
+
+  @Test public void retriesSlowlyAndSaysWhy() throws Exception {
+    Fake sender = new Fake();
+    long at = sender.frame();
+    sender.store.put(at, voice(100, 0.1, 0));
+    span(sender, at, at);
+    sender.report();
+    sender.uploadCode = 503;
+    sender.upload = "{\"problem\":\"balance\"}";
+    sender.upload();
+    assertEquals("balance", sender.problem);
+    sender.uploadCode = 401; // "Verify JWT" was left on
+    sender.time += 3000;
+    sender.upload();
+    assertEquals("function", sender.problem);
+    sender.upload();
+    assertEquals("waits before trying again", 2, sender.sent.size());
+    sender.uploadCode = 200;
+    sender.upload = "{\"state\":\"done\"}";
+    sender.time += 5000;
+    sender.upload();
+    assertEquals("", sender.problem);
+    assertEquals(3, sender.sent.size());
+    assertEquals(0, sender.waiting());
+  }
+
+  @Test public void lostAudioIsNeverSentAsSilence() throws Exception {
+    Fake sender = new Fake();
+    span(sender, 100, 110);
+    sender.report();
+    sender.upload();
+    assertEquals(0, sender.sent.size());
+    assertEquals("speech_save", sender.calls.get(sender.calls.size() - 1));
+    assertEquals("", sender.last.getString("p_text"));
+    assertEquals(0, sender.waiting());
+  }
+
+  @Test public void finishesOnceEverythingIsSent() throws Exception {
+    Fake sender = new Fake();
+    sender.report();
+    sender.state("left");
+    sender.decided = sender.frame() - 10;
+    span(sender, 5, 6);
+    assertEquals("left", sender.report().getString("p_state"));
+    assertFalse(sender.finished);
+    sender.decided = sender.frame() + 100;
+    sender.report();
+    assertFalse("one stretch left to send", sender.finished);
+    sender.spans = new JSONArray();
+    sender.report();
+    assertTrue(sender.finished);
+    Fake ended = new Fake();
+    ended.status = "ended";
+    ended.report();
+    assertTrue(ended.ended && ended.finished);
+  }
+
+  @Test(expected = SpeechSender.Refused.class) public void stopsWhenItsPassIsRefused() throws Exception {
+    Fake sender = new Fake();
+    sender.code = 403;
+    sender.report();
+  }
+
+  @Test public void waitsForTheServersTime() throws Exception {
+    Fake sender = new Fake();
+    sender.ahead = -90000; // this phone's clock is fast
+    RecorderService.Listener listener = new RecorderService.Listener(new RecorderService.Recorder(RuntimeEnvironment.getApplication(), sender));
+    for (int i = 0; i < 20; i++) { sender.time += 250; listener.frame(voice(120, 0.1, i), sender.now()); }
+    assertEquals(0, sender.report().getJSONArray("p_levels").length());
+    for (int i = 0; i < 20; i++) { sender.time += 250; listener.frame(voice(i > 9 ? 120 : 0, 0.1, i), sender.now()); }
+    long first = sender.report().getJSONArray("p_levels").getJSONObject(0).getLong("f");
+    assertTrue(first < sender.frame() && first > sender.frame() - 60);
+  }
+
+  @Test public void keepsQuietEdgesAndTheServersTime() throws Exception {
+    Fake sender = new Fake();
+    sender.report();
+    RecorderService.Recorder recorder = new RecorderService.Recorder(RuntimeEnvironment.getApplication(), sender);
+    RecorderService.Listener listener = new RecorderService.Listener(recorder);
+    long first = sender.frame();
+    for (int i = 0; i < 60; i++) { sender.time += 250; listener.frame(voice(i >= 30 && i < 34 ? 120 : 0, 0.1, i), sender.now()); }
+    JSONArray levels = sender.report().getJSONArray("p_levels");
+    assertEquals(1, levels.length());
+    assertEquals("four frames and two on each side", 8, levels.getJSONObject(0).getJSONArray("v").length(), 1);
+    assertEquals(first + 28, levels.getJSONObject(0).getLong("f"), 1);
+    // The microphone runs slow by two seconds, and the numbering catches up.
+    sender.time += 2000;
+    for (int i = 0; i < 80; i++) { sender.time += 250; listener.frame(voice(0, 0, i), sender.now()); }
+    assertEquals(sender.frame(), sender.closedFrame(), 5);
+  }
+
+  private static RecorderService.Recorder recorder(SpeechSender sender) {
+    return new RecorderService.Recorder(RuntimeEnvironment.getApplication(), sender);
+  }
+
+  @Test public void aForgottenLessonEnds() throws Exception {
+    Fake sender = new Fake();
+    sender.report();
+    RecorderService.Recorder recorder = recorder(sender);
+    recorder.teach(true);
+    RecorderService.Listener listener = new RecorderService.Listener(recorder);
+    for (int i = 0; i < 250; i++) { sender.time += 250; listener.frame(voice(i % 4 == 3 ? 0 : 120, 0.1, i), sender.now()); }
+    assertFalse(recorder.teaching);
+    assertTrue("" + recorder.taught, recorder.taught > 150);
+  }
+
+  @Test public void knowsWhetherSomeoneAskedItToStop() throws Exception {
+    recorder(new Fake()).stop(false);
+    assertEquals("", RecorderService.lost);
+    RecorderService.Recorder cut = recorder(new Fake());
+    cut.stop(true);
+    cut.discard(); // also once everything is sent
+    assertEquals("t", RecorderService.lost);
+  }
+
+  @Test public void sendsTheRestAfterTheAppWasClosed() throws Exception {
+    android.content.Context app = RuntimeEnvironment.getApplication();
+    job.put("url", "https://127.0.0.1:9");
+    for (boolean asked : new boolean[] { false, true }) {
+      RecorderService.lost = "";
+      RecorderService.saved(app).edit().putString("job", job.toString()).putLong("at", System.currentTimeMillis()).putBoolean("over", asked).commit();
+      new SpeechStore(folder).put(5, voice(100, 0.1, 0));
+      RecorderService.resume(app);
+      assertTrue("does not listen again by itself", RecorderService.recorder.stopped);
+      assertEquals(asked ? "" : "t", RecorderService.lost);
+      assertTrue(RecorderService.recorder.sender.store.has(5, 5));
+      RecorderService.recorder.discard();
+      assertNull(RecorderService.recorder);
+      assertFalse(folder.exists());
+      assertFalse(RecorderService.saved(app).contains("job"));
+    }
+    RecorderService.saved(app).edit().putString("job", job.toString()).putLong("at", 1).commit();
+    new SpeechStore(folder).put(5, voice(100, 0.1, 0));
+    RecorderService.resume(app);
+    assertNull("too old to send", RecorderService.recorder);
+    assertFalse(folder.exists());
+  }
+
+  @Test public void theAppCanRecordButOnlyAfterPermission() {
+    PackageInfo web = new PackageInfo();
+    web.packageName = "com.google.android.webview";
+    web.versionName = "120.0.0.0";
+    ShadowWebView.setCurrentWebViewPackage(web);
+    MainActivity app = Robolectric.buildActivity(MainActivity.class).setup().get();
+    assertNotNull(app.getBridge().getPlugin("Recorder"));
+    assertNull(RecorderService.recorder);
+    assertArrayEquals(new String[0], app.getNoBackupFilesDir().list((d, n) -> n.equals("speech")));
+  }
+}

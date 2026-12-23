@@ -130,8 +130,8 @@ jobs:
       # From this commit's scripts, so an older version rebuilt here keeps the icon.
       - name: Install the Mage DM icon
         run: bash ../tools/scripts/launcher-icon.sh
-      - name: Test Android updates
-        run: cd android && ./gradlew :app:testDebugUnitTest --tests '*AppUpdatesTest' --no-daemon
+      - name: Test Android updates and the recorder
+        run: cd android && ./gradlew :app:testDebugUnitTest --tests '*AppUpdatesTest' --tests '*RecorderTest' --no-daemon
       - name: Build the APK with the permanent signing key
         env:
           SIGNING_KEY: ${{ secrets.MAGE_SIGNING_KEY }}

@@ -1,0 +1,82 @@
+# Automatic transcripts
+
+Needs migration 019 and version 2.4.0 of both apps. 019 only adds to the database, so 2.3.6 keeps working alongside it and after a rollback. Without 019 the Transcripts screen says so, and everything else works.
+
+Everyone at the table joins on their own phone. Mage writes down who said what, with the DM as "Storyteller". Recording needs the Android app. A browser can read transcripts.
+
+## Setting up
+
+You need an OpenAI API account, which is separate from ChatGPT. Speech costs $0.0045 a minute, so four hours of non-stop talking costs about $1.10.
+
+1. **Database.** In the Supabase **SQL Editor**, run `migrations/019_transcripts.sql`. This read-only query then shows `true`:
+
+   ```sql
+   select to_regprocedure('public.my_transcripts()') is not null as has_019;
+   ```
+
+2. **OpenAI.** Buy credit on the [billing page](https://platform.openai.com/account/billing) (the minimum is $5), set a hard monthly limit on the [limits page](https://platform.openai.com/settings/organization/limits), and create a key on the [API keys page](https://platform.openai.com/settings/organization/api-keys).
+3. **Secret.** On the Supabase [Edge Function Secrets page](https://supabase.com/dashboard/project/_/functions/secrets), enter `OPENAI_API_KEY` as the key and your OpenAI key as the value, then **Save**. Never put it in an app, a repository or a chat.
+4. **Function.** In Supabase, open **Edge Functions**, then **Deploy a new function**, then **Via Editor**. Name it `transcribe`, replace the example code with [`functions/transcribe/index.ts`](functions/transcribe/index.ts), and choose **Deploy function**.
+5. **JWT check.** Open the function's details and turn off JWT verification. A recording phone uses a pass for that one recording instead of an account, and the function checks it.
+6. **Test it.** Open `https://YOUR-PROJECT.supabase.co/functions/v1/transcribe` in a browser:
+
+   | You see | It means |
+   | --- | --- |
+   | `{"ready":true}` | Everything is in place. |
+   | `"missing":"OPENAI_API_KEY"` | The secret is missing or misspelt (step 3). |
+   | an error with 401, or about authorization | JWT verification is still on (step 5). |
+   | an error with 404, or "not found" | The function has another name (step 4). |
+
+A wrong key or empty balance shows in the apps during a recording. Speech waits on the phones until it is fixed.
+
+## Before you record
+
+Tell everyone in the room, including people without the app. Many places require their consent. Nobody's phone records until they tap **Join** and Android has permission to use the microphone.
+
+For good results:
+
+- Everyone who talks needs a phone. Someone without one is usually credited to a neighbour.
+- Each phone lies on the table near its owner, away from the others, and stays there.
+- One person at a time teaches Mage their voice: three short lines, read from their own seat.
+- If two people talk at once, often only one of them is written down.
+
+## How speakers are told apart
+
+Every phone hears everyone, so the database compares them. Times count in frames of a quarter of a second.
+
+- While it hears speech, a phone reports how loud each frame was and the pitch of the voice (`speech_tick`). It sends no sound at this point.
+- Teaching gives a pattern for each person: how loud their voice is on every phone, and its pitch.
+- `decide_speech` waits for every phone that was in touch during the last 20 seconds. It then picks the person whose pattern fits each frame best, also looking at the frames before and after. A poor fit becomes "Unknown speaker".
+- Only one phone, normally the speaker's own, sends the sound. The function `transcribe` passes it to OpenAI's `gpt-transcribe`, with character names and Mage terms as hints, and saves the line.
+- If sending breaks off halfway, the phone may try again after 90 seconds. The same words never become two lines.
+
+`node tests/speech-match.mjs` measures this with simulated tables. The share of speech credited to the right person, out of what was said by one person at a time:
+
+| Table | Right |
+| --- | --- |
+| 3, 4 or 6 people | 98%, 97%, 95% |
+| Phones moved halfway through | 91% |
+| Echoing room | 86% |
+| Loud background | 80% |
+| Phones far from their owners | 73% |
+| Nobody taught their voice | 52% |
+
+A real table will differ. The DM can change who said a line with two taps.
+
+## Limits and privacy
+
+- One recording at a time in each chronicle. It ends when the DM stops it, after 12 hours, or after 30 minutes without speech.
+- At most 6 hours of speech per recording are sent to OpenAI.
+- Sound is never stored on the server. OpenAI [says](https://developers.openai.com/api/docs/guides/your-data) it neither keeps sound sent to this service nor trains on it.
+- A phone without a connection keeps unsent speech in the app's private storage, then deletes it once it is sent or 24 hours after the recording ends.
+- Everyone in the chronicle can read its transcripts. The DM can correct, reassign or delete any line, and players their own. Loudness reports are deleted as soon as they are used. Voice patterns are deleted once every phone has reported, or a day after the recording ends.
+- Tables are only readable through row security. Phones change them through functions that check the pass, of which only a hash is stored.
+
+## Tests
+
+Use a disposable, empty database with every migration applied, never the live project:
+
+- `tests/transcripts.sql`: rules and permissions.
+- `tests/transcripts-race.mjs`: six phones at the same moment.
+- `tests/speech-match.mjs`: speaker matching.
+- `deno test --allow-net=127.0.0.1 --allow-env functions/transcribe/index.test.ts`: the function, with a stand-in for OpenAI.

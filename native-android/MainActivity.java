@@ -22,6 +22,7 @@ public class MainActivity extends BridgeActivity {
     }
     RecoveryActivity.watch(this, timer);
     registerPlugin(AppUpdates.class);
+    registerPlugin(Recorder.class);
     super.onCreate(state);
   }
 
