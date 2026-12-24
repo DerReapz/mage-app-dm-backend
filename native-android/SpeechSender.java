@@ -19,7 +19,7 @@ import org.json.JSONObject;
 
 // Reports how loud the speech this phone heard was, learns which stretches are
 // its owner's, and sends only those. Everything else is deleted. Without a
-// connection it keeps both and catches up later. See migrations 019 and 020.
+// connection it keeps both and catches up later. See migrations 019, 020 and 023.
 // Keep this file identical in the player and DM apps.
 class SpeechSender {
   static class Refused extends IOException { Refused(String message) { super(message); } }
@@ -45,6 +45,8 @@ class SpeechSender {
   private volatile float floor = -60;
   volatile boolean synced; // knows the server's time
   volatile boolean online = true, ended, finished;
+  // Someone at the table has not accepted, or this phone does not know yet.
+  volatile boolean hold = true; // the microphone stays off
   volatile String problem = "";
 
   SpeechSender(JSONObject job, File folder) { this.job = job; store = new SpeechStore(folder); upto = frame(); }
@@ -86,7 +88,7 @@ class SpeechSender {
   // waits for the last phone before it decides who spoke, so all of them report at
   // the same moments: right after a whole second of the server's time.
   private boolean due(long time) {
-    boolean busy = time - lastLoud < 15000;
+    boolean busy = hold || time - lastLoud < 15000;
     if (lastTick == 0 || again > 0 && time >= again) return true;
     if (quick > 0) return time - lastTick >= 400;
     int every = busy ? 4 : 12; // quarter seconds
@@ -101,8 +103,8 @@ class SpeechSender {
     quick--;
     told = upto;
     String sending = state;
-    // While paused there is nothing to wait for.
-    long done = sending.equals("on") ? upto : Math.max(upto, frame());
+    // With the microphone off there is nothing to wait for.
+    long done = sending.equals("on") && !hold ? upto : Math.max(upto, frame());
     if (sending.equals("left") && closed < 0) closed = done;
     JSONArray levels = new JSONArray();
     Heard last = null;
@@ -151,6 +153,11 @@ class SpeechSender {
       needed = Math.min(needed, list.getJSONObject(i).getLong("from") - 4);
     }
     spans = mine;
+    hold = answer.optBoolean("hold");
+    if (hold) { // nothing said without everyone's yes may stay, not even here
+      synchronized (this) { heard.clear(); }
+      needed = Long.MAX_VALUE;
+    }
     if (answer.optLong("wait") > 0) again = clock() + answer.getLong("wait");
     if (!mine.isEmpty()) synchronized (this) { notifyAll(); }
     store.deleteBefore(needed);

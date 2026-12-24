@@ -28,11 +28,11 @@ public class Recorder extends Plugin {
 
   @Override protected void handleOnDestroy() { if (RecorderService.changed == tell) RecorderService.changed = () -> { }; }
 
-  private JSObject status() {
+  static JSObject status() {
     RecorderService.Recorder now = RecorderService.recorder;
     JSObject status = new JSObject().put("state", "off").put("lost", RecorderService.lost);
     if (now == null) return status;
-    return status.put("state", now.stopped ? "sending" : now.paused ? "paused" : "on").put("transcript", now.transcript())
+    return status.put("state", now.stopped ? "sending" : now.paused ? "paused" : now.sender.hold ? "waiting" : "on").put("transcript", now.transcript())
       .put("teaching", now.teaching).put("taught", now.taught).put("level", Math.round(now.level)).put("silent", now.silent > 40)
       .put("waiting", now.sender.waiting()).put("online", now.sender.online).put("problem", now.sender.problem);
   }
