@@ -40,13 +40,29 @@ function secondEdition(sheet) {
     Array.isArray(sheet.willBoxes) && sheet.willBoxes.length===10 && sheet.willBoxes.every(n=>valid(n,2));
 }
 
+// Health runs from bashing to aggravated, and Balance above five lifts the Attributes.
+function mummy(sheet) {
+  const valid = (v,max) => Number.isInteger(v) && v>=0 && v<=max;
+  const list = (v,length,max) => Array.isArray(v) && v.length===length && v.every(n=>valid(n,max));
+  return object(sheet) && object(sheet.identity) && typeof sheet.identity.name==='string' &&
+    typeof sheet.identity.amenti==='string' && ['balance','willpower','sekhem'].every(k=>valid(sheet[k],10)) &&
+    [['attributes',10],['abilities',5],['hekau',5]].every(([k,max])=>object(sheet[k]) && Object.values(sheet[k]).every(n=>valid(n,max))) &&
+    list(sheet.health,12,3) && list(sheet.willBoxes,10,2) && list(sheet.sekhemBoxes,10,2);
+}
+
+const editions = {
+  'mage-ascension-2e': ['Mage · 2nd Edition', secondEdition],
+  'mummy-the-resurrection': ['Mummy · The Resurrection', mummy],
+  [currentProfile]: ['Mage · edition unconfirmed', compatible],
+};
+
 export function describeCharacter(row) {
   const id = typeof row.edition_id === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(row.edition_id)
     ? row.edition_id : currentProfile;
   const version = Number.isSafeInteger(row.schema_version) && row.schema_version >= 1 ? row.schema_version : 1;
-  const label = id === 'mage-ascension-2e' ? 'Mage · 2nd Edition' : id === currentProfile ? 'Mage · edition unconfirmed' : id;
-  const supported = version === 1 && (id === 'mage-ascension-2e' ? secondEdition(row.sheet) : id === currentProfile && compatible(row.sheet));
-  const name = (supported && row.sheet.identity?.name) || row.name || 'Unnamed Mage';
+  const [label, check] = Object.hasOwn(editions, id) ? editions[id] : [id];
+  const supported = version === 1 && !!check && check(row.sheet);
+  const name = (supported && row.sheet.identity?.name) || row.name || (id === 'mummy-the-resurrection' ? 'Unnamed mummy' : 'Unnamed Mage');
   return { id, version, name, supported, label: label + ' · schema ' + version };
 }
 

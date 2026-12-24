@@ -64,3 +64,19 @@ test('Second Edition requires its own tracks, schema and numeric ratings',()=>{
   second.sheet.attributes.Appearance=6;
   assert.equal(describeCharacter(second).supported,false);
 });
+
+test('Mummy sheets show with their own tracks and refuse damaged ones',()=>{
+  const mummy=()=>({edition_id:'mummy-the-resurrection',schema_version:1,sheet:{
+    identity:{name:'Ada',amenti:'Sefekhi'},balance:6,willpower:5,sekhem:0,attributes:{Strength:6},
+    abilities:{Riding:2},hekau:{Necromancy:3},health:Array(12).fill(3),willBoxes:Array(10).fill(1),sekhemBoxes:Array(10).fill(0),
+  }});
+  const view=describeCharacter(mummy());
+  assert.equal(view.supported,true);
+  assert.match(view.label,/^Mummy/);
+  for (const edit of [s=>{s.health.pop();},s=>{s.abilities.Riding=6;},s=>{delete s.sekhemBoxes;},s=>{s.balance='6';},s=>{s.identity.amenti={};}]) {
+    const row=mummy();
+    edit(row.sheet);
+    assert.equal(describeCharacter(row).supported,false,String(edit));
+  }
+  assert.equal(describeCharacter({edition_id:'constructor',sheet:{}}).supported,false);
+});

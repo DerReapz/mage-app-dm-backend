@@ -1,3 +1,4 @@
+import MummyView from './MummyView.jsx';
 import SecondEditionView from './SecondEditionView.jsx';
 import { describeCharacter, narrativeFields } from '../lib/characterEdition.js';
 import { useMemo } from 'react';
@@ -63,7 +64,9 @@ export default function CharacterSheetView({ character, onBack }) {
   const G = useTheme();
   const { supported, label, name } = describeCharacter(character);
   const second = supported && character.edition_id === 'mage-ascension-2e';
-  const sheet = useMemo(() => supported && !second ? mergeSheet(character.sheet) : null, [character.sheet, supported, second]);
+  const mummy = supported && character.edition_id === 'mummy-the-resurrection';
+  const sheet = useMemo(() => supported && !second && !mummy ? mergeSheet(character.sheet) : null, [character.sheet, supported, second, mummy]);
+  if (mummy) return <MummyView sheet={character.sheet} name={name} onBack={onBack}/>;
   if (second) return <SecondEditionView sheet={character.sheet} name={name} onBack={onBack}/>;
   if (!supported) return (
     <div style={{ minHeight: '100dvh', background: G.bg, color: G.text }}>

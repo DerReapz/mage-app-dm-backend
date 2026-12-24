@@ -127,8 +127,9 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
         {rows.map((r) => {
           const { name, supported, label } = describeCharacter(r);
           const s = supported ? r.sheet : {};
-          const trad  = s.identity?.tradition || '—';
-          const arete = Number.isInteger(s.arete) ? s.arete : (s.arete || []).filter(Boolean).length;
+          const mummy = r.edition_id === 'mummy-the-resurrection';
+          const trad  = (mummy ? s.identity?.amenti : s.identity?.tradition) || '—';
+          const arete = mummy ? s.balance : Number.isInteger(s.arete) ? s.arete : (s.arete || []).filter(Boolean).length;
           const dmg   = (s.health || []).filter((v) => v > 0).length;
           const max   = (s.health || []).length || 15;
           const ts    = r.updated_at ? new Date(r.updated_at).toLocaleString() : '';
@@ -146,7 +147,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
                 <div style={{ fontSize: 13, color: G.textDim, marginTop: 3 }}>{trad}</div>
                 <div style={{ display: 'flex', gap: 14, marginTop: 6, flexWrap: 'wrap' }}>
                   <span style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: G.goldDim }}>
-                    ARETE&nbsp;{arete}
+                    {mummy ? 'BALANCE' : 'ARETE'}&nbsp;{arete}
                   </span>
                   <span style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: dmg > 0 ? G.red : G.goldDim }}>
                     HEALTH&nbsp;{max - dmg}/{max}
@@ -158,7 +159,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
               {supported && <button onClick={() => onOpenChart(r)} style={{
                 marginTop: 10, minHeight: 38, padding: '6px 12px', cursor: 'pointer', borderRadius: 3,
                 border: `1px solid ${G.gold}55`, background: 'transparent', color: G.goldDim, fontFamily: 'Cinzel,serif', fontSize: 11,
-              }}>Cabal chart</button>}
+              }}>{mummy ? 'Group chart' : 'Cabal chart'}</button>}
             </Card>
           );
         })}
