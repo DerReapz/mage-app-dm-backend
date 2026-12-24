@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 
 // Builds a Word document of a whole chronicle: title page, contents, then every
-// chapter in order. Keep this file identical in the player and DM apps.
+// chapter in order. A transcript of a recording works the same way. Keep this file identical in the player and DM apps.
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 const byPosition = (a, b) =>
@@ -20,17 +20,17 @@ export function chapterHeadings(pages) {
 
 const two = (n) => String(n).padStart(2, '0');
 
-export function chronicleFilename(name, now = new Date()) {
+export function chronicleFilename(name, now = new Date(), kind = 'Chronicle', type = 'docx') {
   const safe = String(name || '').replace(/[^\p{L}\p{N} _'-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
   const date = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
-  return `${safe ? `${safe} - ` : ''}Chronicle ${date} ${two(now.getHours())}${two(now.getMinutes())}.docx`;
+  return `${safe ? `${safe} - ` : ''}${kind} ${date} ${two(now.getHours())}${two(now.getMinutes())}.${type}`;
 }
 
 // Drops only what XML cannot hold: control characters and broken surrogates.
 const escape = (s) => String(s)
   .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|\p{Surrogate}/gu, '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const run = (s) => `<w:r>${escape(s).split('\t')
+const run = (s, bold) => `<w:r>${bold ? '<w:rPr><w:b/></w:rPr>' : ''}${escape(s).split('\t')
   .map((part) => (part ? `<w:t xml:space="preserve">${part}</w:t>` : '')).join('<w:tab/>')}</w:r>`;
 const para = (inner, style) =>
   `<w:p>${style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ''}${inner}</w:p>`;
@@ -54,21 +54,31 @@ const STYLES = `${XML}<w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFon
   + '</w:styles>';
 
 export function buildChronicleDocx(name, pages, now = new Date()) {
-  const title = String(name || '').trim() || 'The Chronicle';
   const chapters = chapterHeadings(pages);
   const count = `${chapters.length} ${chapters.length === 1 ? 'chapter' : 'chapters'}`;
-  const date = now.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-  const body = [
-    para(run(title), 'Title'),
-    para(run('The Chronicle'), 'Subtitle'),
-    para(run(`${count} · Exported ${date}`), 'Subtitle'),
+  return buildDocx(name, ['The Chronicle', `${count} · Exported ${longDate(now)}`], [
     para(run('Contents'), 'ContentsHeading'),
     ...chapters.map((c, i) => para(`<w:hyperlink w:anchor="chapter${i + 1}">${run(c.heading)}</w:hyperlink>`)),
     ...chapters.flatMap((c, i) => [
       para(`<w:bookmarkStart w:id="${i + 1}" w:name="chapter${i + 1}"/>${run(c.heading)}<w:bookmarkEnd w:id="${i + 1}"/>`, 'Heading1'),
       ...(c.content.trim() ? c.content.split(/\r\n|\r|\n/).map((line) => para(run(line))) : [para(run('No text yet'), 'Subtitle')]),
     ]),
-  ].join('');
+  ]);
+}
+
+// groups: [{ name, time, text }], in order.
+export function buildTranscriptDocx(name, heading, groups, now = new Date()) {
+  return buildDocx(name, [`Transcript: ${heading}`, `Exported ${longDate(now)}`], [
+    para(run(heading), 'Heading1'),
+    ...(groups.length ? groups.map((g) => para(run(g.name, true) + run(`  ${g.time}  `) + run(g.text))) : [para(run('Nothing was said'), 'Subtitle')]),
+  ]);
+}
+
+const longDate = (now) => now.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+
+function buildDocx(name, subtitles, content) {
+  const title = String(name || '').trim() || 'The Chronicle';
+  const body = [para(run(title), 'Title'), ...subtitles.map((s) => para(run(s), 'Subtitle')), ...content].join('');
   const rel = (id, type, target) => `<Relationship Id="${id}" Type="${REL}/${type}" Target="${target}"/>`;
   const files = {
     '[Content_Types].xml': `${XML}<Types xmlns="${PKG}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${PART}.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${PART}.styles+xml"/><Override PartName="/word/header1.xml" ContentType="${PART}.header+xml"/><Override PartName="/word/footer1.xml" ContentType="${PART}.footer+xml"/></Types>`,
@@ -91,11 +101,19 @@ function toBase64(bytes) {
 
 // Returns a message for the user.
 export async function exportChronicle(name, pages) {
-  const file = chronicleFilename(name);
-  const bytes = buildChronicleDocx(name, pages);
+  return saveFile(chronicleFilename(name), buildChronicleDocx(name, pages), 'chronicle');
+}
+
+export async function exportTranscript(name, heading, groups) {
+  return saveFile(chronicleFilename(name, new Date(), 'Transcript'), buildTranscriptDocx(name, heading, groups), 'transcript');
+}
+
+// Puts a file where the user can find it. A browser download does nothing in the
+// Android app. Returns a message for the user.
+export async function saveFile(file, bytes, noun, type = DOCX) {
   const { Capacitor } = await import('@capacitor/core');
   if (!Capacitor.isNativePlatform()) {
-    const url = URL.createObjectURL(new Blob([bytes], { type: DOCX }));
+    const url = URL.createObjectURL(new Blob([bytes], { type }));
     const a = Object.assign(document.createElement('a'), { href: url, download: file });
     document.body.appendChild(a);
     a.click();
@@ -112,10 +130,10 @@ export async function exportChronicle(name, pages) {
   catch { kept = false; }
   try {
     const { uri } = await Filesystem.writeFile({ path: `exports/${file}`, data, directory: Directory.Cache, recursive: true });
-    await Share.share({ title: file, files: [uri], dialogTitle: 'Save or share the chronicle' });
+    await Share.share({ title: file, files: [uri], dialogTitle: `Save or share the ${noun}` });
   } catch (e) {
     // Closing the share menu also lands here.
-    if (!kept) throw new Error('The chronicle was not saved. Export again and choose where to keep it.', { cause: e });
+    if (!kept) throw new Error(`The ${noun} was not saved. Export again and choose where to keep it.`, { cause: e });
   }
-  return kept ? `Saved to Documents: ${file}` : 'Chronicle shared';
+  return kept ? `Saved to Documents: ${file}` : `${noun[0].toUpperCase()}${noun.slice(1)} shared`;
 }

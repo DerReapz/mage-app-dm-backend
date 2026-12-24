@@ -32,6 +32,14 @@ if (command === 'prepare') {
     '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n</manifest>');
   if (existsSync('native-android/RecoveryActivity.java')) replace(`${main}/AndroidManifest.xml`, '</application>',
     '    <activity android:name=".RecoveryActivity" android:exported="false" android:theme="@style/AppTheme.NoActionBar" />\n    </application>');
+  if (existsSync('native-android/RecorderService.java')) {
+    replace(`${main}/AndroidManifest.xml`, '</application>',
+      '    <service android:name=".RecorderService" android:exported="false" android:foregroundServiceType="microphone" />\n    </application>');
+    replace(`${main}/AndroidManifest.xml`, '</manifest>',
+      ['RECORD_AUDIO', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_MICROPHONE', 'POST_NOTIFICATIONS', 'WAKE_LOCK']
+        .map((name) => `    <uses-permission android:name="android.permission.${name}" />\n`).join('') +
+      '    <uses-feature android:name="android.hardware.microphone" android:required="false" />\n</manifest>');
+  }
   mkdirSync(`${main}/assets`, { recursive: true });
   writeFileSync(`${main}/assets/mage-apk.json`, JSON.stringify({
     channel, source, feed: `https://raw.githubusercontent.com/${repo}/${channel}/`,

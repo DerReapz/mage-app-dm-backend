@@ -7,6 +7,7 @@ import { mergeRow } from '../lib/chapterSaver.js';
 import { exportChronicle } from '../lib/chronicleExport.js';
 import { readChapters } from '../lib/storyStore.js';
 import { TypingStatus, useTypingLock } from './TypingStatus.jsx';
+import TranscriptPanel, { ChronicleSwitch } from './TranscriptPanel.jsx';
 import TrashedChaptersModal from './TrashedChaptersModal.jsx';
 
 const byPos = (a, b) =>
@@ -17,7 +18,19 @@ const byPos = (a, b) =>
 // Shared, collaborative chronicle split into chapters (story_pages). Each
 // chapter syncs independently via realtime; editing different chapters never
 // collides. The DM can create/rename/delete any chapter.
-export default function StoryLogPanel({ sessionId, sessionName }) {
+export default function StoryLogPanel(props) {
+  const [view, setView] = useState('chapters');
+  return (
+    <>
+      <div style={{ marginBottom: 10 }}><ChronicleSwitch value={view} onChange={setView} /></div>
+      {/* Chapters stay mounted, so text being saved survives the switch. */}
+      <div style={{ display: view === 'chapters' ? 'block' : 'none' }}><Chapters {...props} /></div>
+      {view === 'transcripts' && <Card style={{ padding: 0 }}><TranscriptPanel {...props} isDM /></Card>}
+    </>
+  );
+}
+
+function Chapters({ sessionId, sessionName }) {
   const G = useTheme();
   const [pages,    setPages]    = useState([]);
   const [activeId, setActiveId] = useState(null);
