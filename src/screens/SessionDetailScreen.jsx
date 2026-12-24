@@ -59,7 +59,7 @@ function TabBar({ active, previous, onChange }) {
 
 const LAST_TAB_PREFIX = 'mage_dm_session_tab_';
 
-export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
+export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpenChart }) {
   const G = useTheme();
   const [rows,    setRows]    = useState([]);
   const [loading, setLoading] = useState(true);
@@ -127,8 +127,9 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
         {rows.map((r) => {
           const { name, supported, label } = describeCharacter(r);
           const s = supported ? r.sheet : {};
-          const trad  = s.identity?.tradition || '—';
-          const arete = Number.isInteger(s.arete) ? s.arete : (s.arete || []).filter(Boolean).length;
+          const mummy = r.edition_id === 'mummy-the-resurrection';
+          const trad  = (mummy ? s.identity?.amenti : s.identity?.tradition) || '—';
+          const arete = mummy ? s.balance : Number.isInteger(s.arete) ? s.arete : (s.arete || []).filter(Boolean).length;
           const dmg   = (s.health || []).filter((v) => v > 0).length;
           const max   = (s.health || []).length || 15;
           const ts    = r.updated_at ? new Date(r.updated_at).toLocaleString() : '';
@@ -146,7 +147,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
                 <div style={{ fontSize: 13, color: G.textDim, marginTop: 3 }}>{trad}</div>
                 <div style={{ display: 'flex', gap: 14, marginTop: 6, flexWrap: 'wrap' }}>
                   <span style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: G.goldDim }}>
-                    ARETE&nbsp;{arete}
+                    {mummy ? 'BALANCE' : 'ARETE'}&nbsp;{arete}
                   </span>
                   <span style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: dmg > 0 ? G.red : G.goldDim }}>
                     HEALTH&nbsp;{max - dmg}/{max}
@@ -155,13 +156,17 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
                 </div>
                 </> : <p style={{ color: G.muted }}>Read-only data · {ts}</p>}
               </div>
+              {supported && <button onClick={() => onOpenChart(r)} style={{
+                marginTop: 10, minHeight: 38, padding: '6px 12px', cursor: 'pointer', borderRadius: 3,
+                border: `1px solid ${G.gold}55`, background: 'transparent', color: G.goldDim, fontFamily: 'Cinzel,serif', fontSize: 11,
+              }}>{mummy ? 'Group chart' : 'Cabal chart'}</button>}
             </Card>
           );
         })}
       </div>
 
       <div style={{ padding: '14px 16px 0', display: tab === 'chronicle' ? 'block' : 'none' }}>
-        <StoryLogPanel sessionId={session.id} sessionName={session.name} />
+        <StoryLogPanel sessionId={session.id} sessionName={session.name} rows={rows} onOpenChart={onOpenChart} />
       </div>
 
       <div style={{ padding: '14px 16px 0', display: tab === 'map' ? 'block' : 'none' }}>

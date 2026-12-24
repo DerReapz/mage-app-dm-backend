@@ -86,7 +86,8 @@ export default function TranscriptPanel({ sessionId, sessionName, isDM, userId }
   const [editing, setEditing] = useState(null);
   const [renaming, setRenaming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(''); // what the last tap ran into
+  const [readError, setReadError] = useState(''); // apart, because reading happens again and again
   const [toast, setToast] = useState('');
   const [voice, setVoice] = useState(null); // when this account read the lines Mage knows them by
   const endRef = useRef(null);
@@ -95,10 +96,11 @@ export default function TranscriptPanel({ sessionId, sessionName, isDM, userId }
   const here = live && recording.phone.transcript === live.id && ['on', 'paused'].includes(recording.phone.state);
 
   const reload = () => listTranscripts(sessionId).then((all) => {
-    setList(all); setError('');
+    setList(all); setReadError('');
     setChosen((id) => (all.some((t) => t.id === id) ? id : all[0]?.id || ''));
-  }, (e) => setError(transcriptError(e)));
-  useEffect(() => { setList(null); setChosen(''); }, [sessionId]);
+  }, (e) => setReadError(transcriptError(e)));
+  useEffect(() => { setList(null); setChosen(''); setError(''); }, [sessionId]);
+  useEffect(() => { if (here) setError(''); }, [here]);
   // A recording that starts, ends or runs into a problem changes this list.
   useEffect(() => { reload(); }, [sessionId, live?.id, live?.problem, recording.error]);
   useEffect(() => { if (live) setChosen(live.id); }, [live?.id]);
@@ -109,12 +111,25 @@ export default function TranscriptPanel({ sessionId, sessionName, isDM, userId }
   useEffect(() => {
     setLines([]); setRenaming(false);
     if (!chosen) return undefined;
-    let current = true;
+    let current = true, asked = 0, shown = 0;
+    const changes = [];
     setLoading(true);
-    refreshLines.current = () => readLines(chosen).then((all) => { if (current) { setLines((old) => keepLines(old, all)); setLoading(false); setError(''); } },
-      (e) => { if (current) { setLoading(false); setError(transcriptError(e)); } });
+    refreshLines.current = () => {
+      const turn = ++asked, since = changes.length;
+      return readLines(chosen).then((all) => {
+        if (!current || turn < shown) return; // a newer answer was faster
+        shown = turn;
+        // What changed while reading may be missing from the answer.
+        setLines((old) => changes.slice(since).reduce(mergeLines, keepLines(old, all)));
+        setLoading(false); setReadError('');
+      }, (e) => { if (current && turn > shown) { setLoading(false); setReadError(transcriptError(e)); } });
+    };
     refreshLines.current();
-    const stop = watchLines(chosen, (change) => { if (current) setLines((old) => mergeLines(old, change)); }, () => refreshLines.current());
+    const stop = watchLines(chosen, (change) => {
+      if (!current) return;
+      changes.push(change);
+      setLines((old) => mergeLines(old, change));
+    }, () => refreshLines.current());
     const again = () => { if (!document.hidden) refreshLines.current(); };
     document.addEventListener('visibilitychange', again);
     return () => { current = false; stop(); document.removeEventListener('visibilitychange', again); };
@@ -165,7 +180,7 @@ export default function TranscriptPanel({ sessionId, sessionName, isDM, userId }
           Before you start, tell everyone in the room that they will be recorded.
         </p>
       )}
-      {error && <p role="alert" style={{ color: G.red, margin: '0 0 10px' }}>{error}</p>}
+      {(error || readError) && <p role="alert" style={{ color: G.red, margin: '0 0 10px' }}>{error || readError}</p>}
 
       {!!list?.length && (
         <div role="group" aria-label="Recordings" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 6 }}>
@@ -230,7 +245,7 @@ export function ChronicleSwitch({ value, onChange }) {
   const G = useTheme();
   return (
     <div role="group" aria-label="Chronicle view" style={{ display: 'flex', border: `1px solid ${G.gold}55`, borderRadius: 3, overflow: 'hidden' }}>
-      {[['chapters', 'Chapters'], ['transcripts', 'Transcripts']].map(([id, label]) => (
+      {[['chapters', 'Chapters'], ['transcripts', 'Transcripts'], ['relations', 'Relations']].map(([id, label]) => (
         <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)} style={{
           flex: 1, minHeight: 38, border: 'none', cursor: 'pointer', fontFamily: 'Cinzel,serif', fontSize: 11, letterSpacing: '.08em',
           background: value === id ? G.goldFaint : 'transparent', color: value === id ? G.gold : G.muted,

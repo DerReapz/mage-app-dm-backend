@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeCharacter, narrativeFields, sessionCharacters } from './characterEdition.js';
+import { canReward, describeCharacter, narrativeFields, rewardEditions, sessionCharacters } from './characterEdition.js';
 
 const row = { name: 'Test', sheet: { identity: { name: 'Ada' }, arete: [true] } };
 test('legacy sheets use the unconfirmed profile, never a named publication edition', () => {
@@ -21,19 +21,19 @@ test('unknown, future and malformed sheets use the original read-only data', () 
   }
 });
 
-test('session backup requests metadata, with a restricted legacy retry', async () => {
+test('the roster requests metadata, with a restricted legacy retry', async () => {
   const calls = [];
   let code = '42703';
   const client = { from: () => ({ select(columns) {
     calls.push(columns);
-    return { eq: () => columns.includes('edition_id') ?
-      { error: { code, message: 'missing edition_id' } } : { data: [row] } };
+    return { eq: () => ({ order: () => columns.includes('edition_id') ?
+      { error: { code, message: 'missing edition_id' } } : { data: [row] } }) };
   } }) };
-  assert.deepEqual((await sessionCharacters(client, 's', true)).data, [row]);
+  assert.deepEqual((await sessionCharacters(client, 's')).data, [row]);
   assert.match(calls[0], /edition_id,schema_version,source_char_id/);
   assert.equal(calls.length, 2);
   code = '42501';
-  assert.equal((await sessionCharacters(client, 's', true)).error.code, code);
+  assert.equal((await sessionCharacters(client, 's')).error.code, code);
   assert.equal(calls.length, 3);
 });
 
@@ -63,4 +63,34 @@ test('Second Edition requires its own tracks, schema and numeric ratings',()=>{
   assert.equal(describeCharacter({...second,sheet:row.sheet}).supported,false);
   second.sheet.attributes.Appearance=6;
   assert.equal(describeCharacter(second).supported,false);
+});
+
+test('Mummy sheets show with their own tracks and refuse damaged ones',()=>{
+  const mummy=()=>({edition_id:'mummy-the-resurrection',schema_version:1,sheet:{
+    identity:{name:'Ada',amenti:'Sefekhi'},balance:6,willpower:5,sekhem:0,attributes:{Strength:6},
+    abilities:{Riding:2},hekau:{Necromancy:3},health:Array(12).fill(3),willBoxes:Array(10).fill(1),sekhemBoxes:Array(10).fill(0),
+  }});
+  const view=describeCharacter(mummy());
+  assert.equal(view.supported,true);
+  assert.match(view.label,/^Mummy/);
+  for (const edit of [s=>{s.health.pop();},s=>{s.abilities.Riding=6;},s=>{delete s.sekhemBoxes;},s=>{s.balance='6';},s=>{s.identity.amenti={};}]) {
+    const row=mummy();
+    edit(row.sheet);
+    assert.equal(describeCharacter(row).supported,false,String(edit));
+  }
+  assert.equal(describeCharacter({edition_id:'constructor',sheet:{}}).supported,false);
+});
+
+test('rewards go to the editions the database allows, and only 2nd Edition before update 023',async()=>{
+  const answer=result=>rewardEditions({rpc:async()=>result});
+  const old=await answer({error:{code:'PGRST202'}}), now=await answer({data:['mage-ascension-2e','mummy-the-resurrection']});
+  assert.equal(await answer({error:{message:'offline'}}),null);
+  const row={edition_id:'mummy-the-resurrection',schema_version:1,source_char_id:'one',sheet:{
+    identity:{name:'Ada',amenti:'Sefekhi'},balance:1,willpower:5,sekhem:1,attributes:{},abilities:{},hekau:{},
+    health:Array(12).fill(0),willBoxes:Array(10).fill(0),sekhemBoxes:Array(10).fill(0)}};
+  assert.equal(canReward(row,old),false);
+  assert.equal(canReward(row,now),true);
+  assert.equal(canReward({...row,source_char_id:null},now),false);
+  assert.equal(canReward({...row,sheet:{}},now),false);
+  assert.equal(canReward({...row,edition_id:'mage-ascension-m20'},now),false);
 });

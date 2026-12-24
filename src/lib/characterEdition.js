@@ -40,25 +40,49 @@ function secondEdition(sheet) {
     Array.isArray(sheet.willBoxes) && sheet.willBoxes.length===10 && sheet.willBoxes.every(n=>valid(n,2));
 }
 
+// Health runs from bashing to aggravated, and Balance above five lifts the Attributes.
+function mummy(sheet) {
+  const valid = (v,max) => Number.isInteger(v) && v>=0 && v<=max;
+  const list = (v,length,max) => Array.isArray(v) && v.length===length && v.every(n=>valid(n,max));
+  return object(sheet) && object(sheet.identity) && typeof sheet.identity.name==='string' &&
+    typeof sheet.identity.amenti==='string' && ['balance','willpower','sekhem'].every(k=>valid(sheet[k],10)) &&
+    [['attributes',10],['abilities',5],['hekau',5]].every(([k,max])=>object(sheet[k]) && Object.values(sheet[k]).every(n=>valid(n,max))) &&
+    list(sheet.health,12,3) && list(sheet.willBoxes,10,2) && list(sheet.sekhemBoxes,10,2);
+}
+
+const editions = {
+  'mage-ascension-2e': ['Mage · 2nd Edition', secondEdition],
+  'mummy-the-resurrection': ['Mummy · The Resurrection', mummy],
+  [currentProfile]: ['Mage · edition unconfirmed', compatible],
+};
+
+// Which editions the database lets a DM reward. Before update 023 it cannot say, and only
+// 2nd Edition works. A failed check answers null, so that it can be made again.
+export async function rewardEditions(client) {
+  const { data, error } = await client.rpc('reward_editions');
+  if (!error) return data;
+  return error.code === 'PGRST202' ? ['mage-ascension-2e'] : null;
+}
+
+export const canReward = (row, allowed) => allowed.includes(row.edition_id) && row.schema_version === 1 &&
+  !!row.source_char_id && describeCharacter(row).supported;
+
 export function describeCharacter(row) {
   const id = typeof row.edition_id === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(row.edition_id)
     ? row.edition_id : currentProfile;
   const version = Number.isSafeInteger(row.schema_version) && row.schema_version >= 1 ? row.schema_version : 1;
-  const label = id === 'mage-ascension-2e' ? 'Mage · 2nd Edition' : id === currentProfile ? 'Mage · edition unconfirmed' : id;
-  const supported = version === 1 && (id === 'mage-ascension-2e' ? secondEdition(row.sheet) : id === currentProfile && compatible(row.sheet));
-  const name = (supported && row.sheet.identity?.name) || row.name || 'Unnamed Mage';
+  const [label, check] = Object.hasOwn(editions, id) ? editions[id] : [id];
+  const supported = version === 1 && !!check && check(row.sheet);
+  const name = (supported && row.sheet.identity?.name) || row.name || (id === 'mummy-the-resurrection' ? 'Unnamed mummy' : 'Unnamed Mage');
   return { id, version, name, supported, label: label + ' · schema ' + version };
 }
 
-// Use a narrow projection for downloadable session backups. Older servers
-// lack the metadata columns until migration 012 is deployed.
-export async function sessionCharacters(client, sessionId, backup = false) {
+// Older servers lack the metadata columns until migration 012 is deployed.
+export async function sessionCharacters(client, sessionId) {
   const query = extended => {
-    const columns = ['id', 'name', 'sheet', 'updated_at', 'profiles:player_id(handle)'];
-    if (!backup) columns.push('player_id');
+    const columns = ['id', 'name', 'sheet', 'updated_at', 'profiles:player_id(handle)', 'player_id'];
     if (extended) columns.push('edition_id', 'schema_version', 'source_char_id');
-    const request = client.from('characters').select(columns.join(',')).eq('session_id', sessionId);
-    return backup ? request : request.order('updated_at', { ascending: false });
+    return client.from('characters').select(columns.join(',')).eq('session_id', sessionId).order('updated_at', { ascending: false });
   };
   const result = await query(true);
   if (result.error?.code === '42703' && /\b(edition_id|schema_version|source_char_id)\b/.test(result.error.message)) {

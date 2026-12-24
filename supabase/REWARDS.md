@@ -9,6 +9,10 @@ select to_regclass('public.dm_rewards') is not null as has_017,
        to_regprocedure('public.my_loot()') is not null as has_018;
 ```
 
+## Mummy characters
+
+Migration `023_mummy_rewards.sql` lets Mummy: The Resurrection characters receive rewards, join the shared window and trade items with players of any edition that could trade before. It replaces functions and changes no tables or characters. `reward_editions()` holds the list of editions, and the DM app asks for it, so mummies appear under Recipients once the update is in place. The Mummy sheet has no talisman rows, so a talisman arrives as one line of Equipment (Owned) with its details.
+
 ## How it works
 
 - `reward_library` belongs to one chronicle and only its DM can read it. Sending removes a reward unless it is starred.
@@ -21,4 +25,4 @@ select to_regclass('public.dm_rewards') is not null as has_017,
 
 ## Tests
 
-On a disposable, empty database with every migration applied, run `tests/rewards.sql`, `tests/loot.sql` and `tests/loot-race.mjs`. Never run them against the live project.
+On a disposable, empty database with every migration applied, run `tests/rewards.sql`, `tests/loot.sql`, `tests/mummy-rewards.sql` and `tests/loot-race.mjs`. Never run them against the live project.

@@ -2,26 +2,37 @@ import { useEffect, useState } from 'react';
 import { useTheme } from './context/ThemeContext.jsx';
 import { useAppUpdates } from './components/AppUpdates.jsx';
 import RecordingBar, { useRecordingFeed } from './components/RecordingBar.jsx';
+import { Toast } from './components/SharedUI.jsx';
+import { useBackup } from './components/useBackup.js';
 import { supabase } from './lib/supabase.js';
 import { sessionCharacters } from './lib/characterEdition.js';
 import LoginScreen          from './screens/LoginScreen.jsx';
 import SessionsListScreen   from './screens/SessionsListScreen.jsx';
 import SessionDetailScreen  from './screens/SessionDetailScreen.jsx';
 import CharacterSheetView   from './screens/CharacterSheetView.jsx';
+import CabalScreen          from './screens/CabalScreen.jsx';
 
 export default function App() {
   const [uid, setUid] = useState(null);
   useRecordingFeed(uid);
-  return <><RecordingBar style={{ position: 'sticky', top: 0, zIndex: 150 }} /><Screens onUser={setUid} /></>;
+  const backup = useBackup();
+  return (
+    <>
+      <RecordingBar style={{ position: 'sticky', top: 0, zIndex: 150 }} />
+      <Screens onUser={setUid} backup={backup} />
+      <Toast msg={backup.message} />
+    </>
+  );
 }
 
-function Screens({ onUser }) {
+function Screens({ onUser, backup }) {
   const G = useTheme();
   const updates = useAppUpdates();
   const [user,    setUser]    = useState(null);
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState(null);  // selected game_session row
   const [char,    setChar]    = useState(null);  // selected character row
+  const [chart,   setChart]   = useState(false); // that character's Cabal chart instead of the sheet
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -72,6 +83,10 @@ function Screens({ onUser }) {
     return <LoginScreen onSignedIn={() => supabase.auth.getUser().then(({ data }) => setUser(data.user))} />;
   }
 
+  if (char && chart) {
+    return <CabalScreen character={char} sessionId={session.id} onBack={() => { setChart(false); setChar(null); }} />;
+  }
+
   if (char) {
     return <CharacterSheetView character={char} onBack={() => setChar(null)} />;
   }
@@ -82,6 +97,7 @@ function Screens({ onUser }) {
         session={session}
         onBack={() => setSession(null)}
         onOpenChar={(c) => setChar(c)}
+        onOpenChart={(c) => { setChart(true); setChar(c); }}
       />
     );
   }
@@ -90,6 +106,7 @@ function Screens({ onUser }) {
     <SessionsListScreen
       user={user}
       updates={updates}
+      backup={backup}
       onOpenSession={(s) => setSession(s)}
       onSignOut={() => setUser(null)}
     />

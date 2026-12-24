@@ -82,6 +82,9 @@ export async function joinRecording(id) {
 }
 
 export async function startRecording(sessionId) {
+  // Whoever may not record hears so before Android asks for the microphone. The
+  // database knows no mode 'ask', so for everyone else this fails without starting anything.
+  await rpc('start_transcript', { p_session: sessionId, p_mode: 'ask' }).catch((e) => { if (e.code !== '23514') throw e; });
   const { microphone } = await Recorder.allow();
   if (microphone !== 'granted') throw new Error('Recording needs the microphone. Allow it, then start again.');
   const id = await rpc('start_transcript', { p_session: sessionId });

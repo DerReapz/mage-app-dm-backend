@@ -1,8 +1,8 @@
 import { useTheme } from '../context/ThemeContext.jsx';
 import { Card, Header, Label } from '../components/SharedUI.jsx';
 
-const title = k => k.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,c=>c.toUpperCase());
-function rows(value) {
+export const title = k => k.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,c=>c.toUpperCase());
+export function rows(value) {
   if (value == null || value === '') return null;
   if (typeof value!=='object') return String(value);
   return Object.entries(value).filter(([key])=>key!=='sketch').map(([k,v])=>{
@@ -13,6 +13,15 @@ function rows(value) {
     </div>;
   });
 }
+// The history leaf, with the chart as text and the sketch.
+export function HistoryCard({page4,label}) {
+  const {cabal,sketch,...history}=page4 || {};
+  const member=id=>Array.isArray(cabal?.members)?cabal.members.find(m=>m?.id===id)?.name:null;
+  const links=Array.isArray(cabal?.links)?cabal.links.map(l=>[member(l?.from),l?.label,member(l?.to)].map(String).join(' · ')):[];
+  return <Card><Label>{label}</Label>{rows(history)}{rows(Array.isArray(cabal?.members)?cabal.members.map(m=>m?.name):[])}{rows(links)}
+    {typeof sketch==='string' && sketch.startsWith('data:image/jpeg;base64,') && <img src={sketch} alt="Character sketch" style={{maxWidth:'100%'}}/>}
+  </Card>;
+}
 export default function SecondEditionView({sheet:s,name,onBack}) {
   const G=useTheme();
   const overview = {
@@ -20,11 +29,8 @@ export default function SecondEditionView({sheet:s,name,onBack}) {
     Spent:s.willBoxes.filter(v=>v===2).length, Quintessence:s.quintessence, Paradox:s.paradox,
     Health:s.health.map(v=>['□','/','×'][v]).join(' '),Experience:s.experience,
   };
-  const {page4={},identity,attributes,abilities,spheres,specialities,foci,health,experience,willBoxes,
+  const {page4,identity,attributes,abilities,spheres,specialities,foci,health,experience,willBoxes,
     willpower,quintessence,paradox,arete,inventoryRevision,...rest}=s;
-  const {cabal,sketch,...history}=page4 || {};
-  const member=id=>Array.isArray(cabal?.members)?cabal.members.find(m=>m?.id===id)?.name:null;
-  const links=Array.isArray(cabal?.links)?cabal.links.map(l=>[member(l?.from),l?.label,member(l?.to)].map(String).join(' · ')):[];
   return <div style={{color:G.text,background:G.bg,paddingBottom:40,overflowWrap:'anywhere'}}>
     <Header title={name} subtitle="Mage · 2nd Edition" onBack={onBack}/>
     <div style={{padding:14,whiteSpace:'pre-wrap'}}>
@@ -38,9 +44,7 @@ export default function SecondEditionView({sheet:s,name,onBack}) {
         </div>)}
       </Card>)}
       <Card><Label>Details and possessions</Label>{rows(rest)}</Card>
-      <Card><Label>History and Cabal</Label>{rows(history)}{rows(Array.isArray(cabal?.members)?cabal.members.map(m=>m?.name):[])}{rows(links)}
-        {typeof sketch==='string' && sketch.startsWith('data:image/jpeg;base64,') && <img src={sketch} alt="Character sketch" style={{maxWidth:'100%'}}/>}
-      </Card>
+      <HistoryCard page4={page4} label="History and Cabal"/>
     </div>
   </div>;
 }

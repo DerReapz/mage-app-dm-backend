@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
-import { describeCharacter } from '../lib/characterEdition.js';
+import { canReward, describeCharacter, rewardEditions } from '../lib/characterEdition.js';
 import { lootError, lootMissing, rewardFields, rewardLabel, watchLoot } from '../lib/loot.js';
 import LootStatus from './LootStatus.jsx';
 import RewardLibrary, { libraryColumns } from './RewardLibrary.jsx';
@@ -38,8 +38,9 @@ export default function RewardsPanel({ session, rows, loading, refresh }) {
   const loot = useRef(null);
   const lock = useRef(false);
   const [tick, invalidate] = useState(0);
-  const recipients = rows.filter(r => r.edition_id === 'mage-ascension-2e' && r.schema_version === 1 &&
-    r.source_char_id && describeCharacter(r).supported);
+  const [editions, setEditions] = useState(['mage-ascension-2e']);
+  const recipients = rows.filter(r => canReward(r, editions));
+  const waiting = rows.some(r => canReward(r, ['mummy-the-resurrection'])) && !editions.includes('mummy-the-resurrection');
   const matches = row => selected.some(s => s.id === row.id && s.source === row.source_char_id);
   const choices = recipients.filter(matches);
   const xp = kind === 'xp';
@@ -61,6 +62,12 @@ export default function RewardsPanel({ session, rows, loading, refresh }) {
     const timer = setInterval(load,15000);
     return () => { active=false; clearInterval(timer); };
   },[session.id,limit,tick]);
+
+  useEffect(() => {
+    let active = true;
+    rewardEditions(supabase).then(list => { if (active && list) setEditions(list); });
+    return () => { active = false; };
+  }, [session.id, tick]);
 
   async function loadLibrary() {
     const result = await supabase.from('reward_library').select('*').eq('session_id', session.id).order('created_at').order('id');
@@ -166,7 +173,8 @@ export default function RewardsPanel({ session, rows, loading, refresh }) {
         <button style={button} type="button" onClick={()=>select(recipients.map(entry))}>Select all</button>
         <button style={button} type="button" onClick={()=>select([])}>Clear</button>
       </div>
-      <p style={{color:G.textDim}}>Only linked Second Edition characters with cloud saves can receive rewards.</p>
+      <p style={{color:G.textDim}}>Only linked Second Edition and Mummy characters with cloud saves can receive rewards.</p>
+      {waiting && <p role="note">Mummy characters need database update 023 before they can receive rewards.</p>}
       {recipients.map(r=><label key={r.id} style={{...rowStyle,padding:'11px 4px',borderBottom:'1px solid '+G.border}}>
         <input type="checkbox" checked={matches(r)} onChange={e=>select([...selected.filter(s=>s.id!==r.id),...(e.target.checked?[entry(r)]:[])])}/>
         {describeCharacter(r).name} · {r.profiles?.handle || 'Player'}
