@@ -24,6 +24,7 @@ const chronicle = () => ({
   battlemap_tokens: [{ id: 'k1', battlemap_id: 'm1', label: 'Mara', x: 0.5, y: 0.5, created_at: day(1) }],
   battlemap_strokes: [{ id: 'z1', battlemap_id: 'm1', color: '#fff', points: [[0, 0], [1, 1]], created_at: day(1) }],
   battlemap_library: [{ id: 'b1', session_id: S, name: 'Tavern', url: url('library/1.png'), created_at: day(1) }, { id: 'b2', session_id: S, name: 'tavern', url: url('library/2.png'), created_at: day(2) }],
+  satellite_strokes: [{ id: 'i1', session_id: S, created_by: 'ada', thickness: 4, zoom: 15, points: [[41.8, -87.6], [41.9, -87.7]], created_at: day(1) }],
 });
 
 // Answers like Supabase: at most 1,000 rows at a time, and an error in the reply.
@@ -71,6 +72,7 @@ test('a backup holds everything that belongs to the chronicle, and nothing else'
   assert.deepEqual(json.transcripts.map((t) => t.lines.map((l) => l.id)), [['l3', 'l1', 'l2'], []]);
   assert.deepEqual([json.reward_library[0].item, json.shared_offer.items[0].item, json.rewards[0].note], ['Lantern', 'Silver key', 'Bravery']);
   assert.deepEqual([json.battlemaps[0].tokens[0].label, json.battlemaps[0].strokes[0].points.length], ['Mara', 2]);
+  assert.equal(json.satellite_strokes[0].points.length, 2);
   assert.deepEqual(json.missing_pictures, []);
 });
 
@@ -166,9 +168,9 @@ test('nothing is left out silently', async () => {
 
 test('a server without the latest database updates still gives a backup', async () => {
   const absent = { code: 'PGRST205', message: 'Could not find the table' };
-  const fails = { dm_loot: { code: 'PGRST202' }, reward_library: absent, dm_rewards: absent, transcripts: absent };
+  const fails = { dm_loot: { code: 'PGRST202' }, reward_library: absent, dm_rewards: absent, transcripts: absent, satellite_strokes: absent };
   const { json } = await open(await readChronicle(server(chronicle(), { fails }), S));
-  assert.deepEqual([json.reward_library, json.rewards, json.transcripts, json.shared_offer], [[], [], [], null]);
+  assert.deepEqual([json.reward_library, json.rewards, json.transcripts, json.satellite_strokes, json.shared_offer], [[], [], [], [], null]);
   assert.equal(json.chapters.length, 3);
   for (const table of ['session_members', 'characters', 'story_pages', 'battlemaps', 'battlemap_tokens', 'battlemap_strokes', 'battlemap_library'])
     await assert.rejects(readChronicle(server(chronicle(), { fails: { [table]: absent } }), S), (e) => e === absent, table);
