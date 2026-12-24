@@ -1,0 +1,16 @@
+/* isolation keeps the map's own layers below popups and messages. */
+.satellite { position:relative; isolation:isolate; height:clamp(300px,58vh,680px); border-radius:3px; overflow:hidden;
+  background:#1a1408; touch-action:none; user-select:none; -webkit-user-select:none; font-family:'EB Garamond',serif; }
+.satellite.leaflet-container { background:#1a1408; }
+.satellite.drawing, .satellite.drawing .leaflet-interactive { cursor:crosshair; }
+.satellite .leaflet-control-zoom { border:1px solid var(--line); }
+.satellite .leaflet-control-zoom a { width:38px; height:38px; line-height:38px; background:#0e0e0ee6; color:var(--accent); border-color:var(--line); }
+.satellite .leaflet-control-zoom a.leaflet-disabled { opacity:.45; }
+.satellite .leaflet-control-attribution { background:#000a; color:#ddd; font-size:10px; line-height:1.3; max-width:88vw; }
+.satellite-token { border-radius:50%; display:flex; align-items:center; justify-content:center; box-sizing:border-box;
+  font:12px Cinzel,serif; color:#0a0a0a; box-shadow:0 2px 6px #0008; }
+.satellite-note { position:absolute; inset:auto 10px 34px; z-index:1000; background:#0e0e0eee; border:1px solid var(--accent);
+  border-radius:3px; padding:8px 10px; color:#e8d9b0; font-size:14px; pointer-events:none; }
+.satellite-people { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:8px; font:15px 'EB Garamond',serif; }
+.satellite-people span { display:inline-flex; align-items:center; gap:5px; overflow-wrap:anywhere; }
+.satellite-people i { width:12px; height:12px; border-radius:50%; flex:none; box-shadow:0 0 0 1px #0008,0 0 0 2px #fff3; }
