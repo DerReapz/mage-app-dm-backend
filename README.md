@@ -76,6 +76,8 @@ cd android && ./gradlew assembleDebug
 
 If a map picture cannot be loaded, the app names it. If anything else cannot be read, no file is saved. Voices that Mage remembers belong to the players and are not in it. The apps cannot load a backup back into Mage yet. After a database update that adds a table, add it to `src/lib/backup.js`.
 
+A pull request that changes how files are saved runs the **Backup drill** on an emulated phone: 60 MB arrive complete, and a phone without enough space says so.
+
 ## Repo layout
 
 ```
