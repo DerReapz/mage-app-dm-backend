@@ -29,10 +29,13 @@ const chronicle = randomUUID(), map = randomUUID(), transcript = randomUUID(), p
 const rows = (count, make) => Array.from({ length: count }, (_, i) => ({ id: randomUUID(), session_id: chronicle, created_at: new Date(Date.UTC(2026, 0, 1, 20, 0, i)).toISOString(), ...make(i) }));
 const picture = (i) => {
   const path = `/storage/v1/object/public/battlemaps/${chronicle}/library/${i}.png`;
-  pictures.set(path, randomBytes(5 * MB)); // cannot be compressed, like a detailed map
+  pictures.set(path);
   return `http://localhost:${port}${path}`;
 };
 const battlemap_library = rows(12, (i) => ({ name: i < 2 ? 'Tavern' : `Карта ${i}`, url: picture(i) }));
+// Noise, because a detailed map cannot be compressed either.
+const draw = (size) => { for (const path of pictures.keys()) pictures.set(path, randomBytes(size)); };
+draw(5 * MB);
 const tables = {
   game_sessions: rows(1, () => ({ id: chronicle, dm_id: dm.id, name: 'Zoë’s Reverie', invite_code: 'DRILL1', deletion_locked: false })),
   story_pages: rows(20, (i) => ({ title: `Night ${i + 1}`, position: i, content: `Rain fell on the chantry. Тихо 🌙 ${i} `.repeat(200), deleted_at: null })),
@@ -87,10 +90,24 @@ async function backup(name, meanwhile = () => {}) {
 }
 const inDocuments = () => shell('ls /sdcard/Documents');
 const cached = () => Number(shell(`run-as ${pkg} sh -c 'cat cache/exports/*/*.zip 2>/dev/null | wc -c'`));
-// Leaves this much room on the phone.
+// The file that the app reports as saved. It has to be the one for the share menu.
+function saved(said) {
+  assert.match(said, /^Saved to Documents: Zoë’s Reverie - Backup \d{4}-\d\d-\d\d \d{4}\.zip$/);
+  const file = said.slice('Saved to Documents: '.length);
+  assert.equal(inDocuments(), file);
+  const kept = adb('exec-out', `cat '/sdcard/Documents/${file}'`), shared = adb('exec-out', `run-as ${pkg} sh -c 'cat cache/exports/*/*.zip'`);
+  assert.ok(kept.equals(shared), 'the file in Documents is the one for the share menu');
+  return kept;
+}
+function clear() {
+  shell('rm -f /sdcard/Documents/*.zip');
+  shell(`run-as ${pkg} rm -rf cache/exports`);
+}
+const space = () => shell('df -k /data').split('\n').at(-1).split(/\s+/).slice(1, 4).map((kb) => kb * 1024);
+// Leaves this much room for apps.
 function leave(bytes) {
   shell('rm -f /data/local/tmp/full');
-  const free = Number(shell('df -k /data').split('\n').at(-1).split(/\s+/)[3]) * 1024;
+  const [, , free] = space();
   if (bytes < free) shell(`fallocate -l ${Math.round(free - bytes)} /data/local/tmp/full`);
 }
 const byId = (list) => [...list].sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -111,13 +128,8 @@ try {
   await button('BACKUP').waitFor();
   done('The chronicle is on the screen.');
 
-  const { said, shared: offered } = await backup('1-enough-space');
-  assert.match(said, /^Saved to Documents: Zoë’s Reverie - Backup \d{4}-\d\d-\d\d \d{4}\.zip$/);
-  assert.ok(offered, 'the file is offered for sharing');
-  const file = said.slice('Saved to Documents: '.length);
-  assert.equal(inDocuments(), file);
-  const kept = adb('exec-out', `cat '/sdcard/Documents/${file}'`), shared = adb('exec-out', `run-as ${pkg} sh -c 'cat cache/exports/*/*.zip'`);
-  assert.ok(kept.equals(shared), 'the file in Documents is the one for the share menu');
+  const first = await backup('1-enough-space'), kept = saved(first.said);
+  assert.ok(first.shared, 'the file is offered for sharing');
   writeFileSync('drill/backup.zip', kept);
   execFileSync('unzip', ['-tq', 'drill/backup.zip']);
   const files = unzipSync(kept), data = JSON.parse(strFromU8(files['backup.json']));
@@ -131,27 +143,37 @@ try {
 
   // Android would clear the cache by itself when space is low. Here that happens on purpose, at the end.
   shell('settings put global sys_storage_threshold_max_bytes 0');
-  shell("rm /sdcard/Documents/*.zip");
+  // Android keeps a reserve from apps. It writes to Documents itself, and may use the reserve there.
+  const [size, used, free] = space(), reserve = size - used - free;
+  clear();
   leave(90 * MB);
-  const once = await backup('2-space-for-one-copy');
+  saved((await backup('2-almost-full')).said);
+  done(`With 90 MB left, a second copy still fits, because Android has a reserve of ${(reserve / MB).toFixed(0)} MB.`);
+
+  // So only a backup that is larger than the reserve is cut short.
+  clear();
+  draw(5 * MB + Math.ceil(reserve / pictures.size));
+  leave(90 * MB + reserve);
+  const once = await backup('3-space-for-one-copy');
   // Android only tells that nothing was chosen if the share menu was there.
   assert.match(once.said, /^(Backup shared|The backup was not saved\. Try again and choose where to keep it\.)$/);
   assert.ok(once.shared, 'the file is offered for sharing');
   assert.equal(inDocuments(), '');
-  done('With space for one copy only, it can be shared, and Documents keeps no half file.');
+  done(`With space for one copy of ${(cached() / MB).toFixed(0)} MB only, it can be shared, and Documents keeps no half file.`);
 
   leave(30 * MB);
   const before = cached();
-  const never = await backup('3-no-space');
+  const never = await backup('4-no-space');
   assert.deepEqual(never, { said: 'The backup was not saved. Is there enough space on this phone?', shared: false });
   assert.equal(inDocuments(), '');
   assert.equal(cached(), before, 'the phone gets its space back');
   done('Without enough space, the app says so and leaves nothing behind.');
 
   leave(Infinity);
-  shell(`run-as ${pkg} rm -r cache/exports`);
+  clear();
+  draw(5 * MB);
   let cleared = false;
-  const lost = await backup('4-cache-cleared', () => {
+  const lost = await backup('5-cache-cleared', () => {
     if (cleared || cached() < 5 * MB) return;
     shell(`run-as ${pkg} sh -c 'rm cache/exports/*/*.zip'`);
     cleared = true;
@@ -166,7 +188,7 @@ try {
   console.log('PASSED');
 } catch (error) {
   console.error(error);
-  try { shot('failed'); } catch { /* nothing to show */ }
+  try { shot('failed'); console.error(shell('df -k /data'), shell('ls -l /sdcard/Documents')); } catch { /* nothing to show */ }
   process.exitCode = 1;
 }
 writeFileSync('drill/logcat.txt', adb('logcat', '-d'));
