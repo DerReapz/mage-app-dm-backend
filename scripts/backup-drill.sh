@@ -11,5 +11,11 @@ CODE=100 node scripts/apk-release.mjs prepare mage-dm-staging-apk
 sed -i 's/<application/<application android:usesCleartextTraffic="true"/' android/app/src/main/AndroidManifest.xml
 chmod +x android/gradlew
 mkdir -p drill
-(cd android && ./gradlew -q assembleDebug --no-daemon)
+# Maven Central refuses GitHub's shared addresses at busy times (429 Too Many
+# Requests), so this test app takes the same libraries from Google's copy of it.
+cat > android/libraries.gradle <<'GRADLE'
+def copy = { it.all { if (it instanceof MavenArtifactRepository && it.url.host == 'repo.maven.apache.org') it.url = 'https://maven-central.storage-download.googleapis.com/maven2/' } }
+allprojects { project -> copy(project.buildscript.repositories); copy(project.repositories) }
+GRADLE
+(cd android && ./gradlew -q assembleDebug --no-daemon --init-script libraries.gradle)
 cp android/app/build/outputs/apk/debug/app-debug.apk drill/backup.apk
