@@ -10,6 +10,7 @@ import LoginScreen          from './screens/LoginScreen.jsx';
 import SessionsListScreen   from './screens/SessionsListScreen.jsx';
 import SessionDetailScreen  from './screens/SessionDetailScreen.jsx';
 import CharacterSheetView   from './screens/CharacterSheetView.jsx';
+import CabalScreen          from './screens/CabalScreen.jsx';
 
 export default function App() {
   const [uid, setUid] = useState(null);
@@ -31,6 +32,7 @@ function Screens({ onUser, backup }) {
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState(null);  // selected game_session row
   const [char,    setChar]    = useState(null);  // selected character row
+  const [chart,   setChart]   = useState(false); // that character's Cabal chart instead of the sheet
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -81,6 +83,10 @@ function Screens({ onUser, backup }) {
     return <LoginScreen onSignedIn={() => supabase.auth.getUser().then(({ data }) => setUser(data.user))} />;
   }
 
+  if (char && chart) {
+    return <CabalScreen character={char} sessionId={session.id} onBack={() => { setChart(false); setChar(null); }} />;
+  }
+
   if (char) {
     return <CharacterSheetView character={char} onBack={() => setChar(null)} />;
   }
@@ -91,6 +97,7 @@ function Screens({ onUser, backup }) {
         session={session}
         onBack={() => setSession(null)}
         onOpenChar={(c) => setChar(c)}
+        onOpenChart={(c) => { setChart(true); setChar(c); }}
       />
     );
   }
