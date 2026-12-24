@@ -59,7 +59,7 @@ function TabBar({ active, previous, onChange }) {
 
 const LAST_TAB_PREFIX = 'mage_dm_session_tab_';
 
-export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
+export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpenChart }) {
   const G = useTheme();
   const [rows,    setRows]    = useState([]);
   const [loading, setLoading] = useState(true);
@@ -155,13 +155,17 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar }) {
                 </div>
                 </> : <p style={{ color: G.muted }}>Read-only data · {ts}</p>}
               </div>
+              {supported && <button onClick={() => onOpenChart(r)} style={{
+                marginTop: 10, minHeight: 38, padding: '6px 12px', cursor: 'pointer', borderRadius: 3,
+                border: `1px solid ${G.gold}55`, background: 'transparent', color: G.goldDim, fontFamily: 'Cinzel,serif', fontSize: 11,
+              }}>Cabal chart</button>}
             </Card>
           );
         })}
       </div>
 
       <div style={{ padding: '14px 16px 0', display: tab === 'chronicle' ? 'block' : 'none' }}>
-        <StoryLogPanel sessionId={session.id} sessionName={session.name} />
+        <StoryLogPanel sessionId={session.id} sessionName={session.name} rows={rows} onOpenChart={onOpenChart} />
       </div>
 
       <div style={{ padding: '14px 16px 0', display: tab === 'map' ? 'block' : 'none' }}>

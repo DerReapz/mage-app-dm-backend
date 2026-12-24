@@ -230,7 +230,7 @@ export function ChronicleSwitch({ value, onChange }) {
   const G = useTheme();
   return (
     <div role="group" aria-label="Chronicle view" style={{ display: 'flex', border: `1px solid ${G.gold}55`, borderRadius: 3, overflow: 'hidden' }}>
-      {[['chapters', 'Chapters'], ['transcripts', 'Transcripts']].map(([id, label]) => (
+      {[['chapters', 'Chapters'], ['transcripts', 'Transcripts'], ['relations', 'Relations']].map(([id, label]) => (
         <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)} style={{
           flex: 1, minHeight: 38, border: 'none', cursor: 'pointer', fontFamily: 'Cinzel,serif', fontSize: 11, letterSpacing: '.08em',
           background: value === id ? G.goldFaint : 'transparent', color: value === id ? G.gold : G.muted,
