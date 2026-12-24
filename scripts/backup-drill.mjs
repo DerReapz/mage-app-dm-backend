@@ -62,25 +62,28 @@ createServer((request, response) => {
 // ── The phone ─────────────────────────────────────────────────────────────
 let page;
 const button = (name) => page.getByRole('button', { name, exact: true });
-// Taps BACKUP, closes the share menu and returns what the app says.
+// Taps BACKUP, goes back from whatever opens for sharing and returns what the app says.
 async function backup(name, meanwhile = () => {}) {
   const message = page.getByText(/^(Saved to Documents: |Backup shared|The backup was not saved)/);
   await message.waitFor({ state: 'hidden' });
   await button('BACKUP').click();
   await button('SAVING…').waitFor();
-  let menu = false;
+  let shared = false;
   const said = await until('the backup', async () => {
     await meanwhile();
-    if (!menu && /topResumedActivity=.*(Chooser|Resolver)Activity/.test(shell('dumpsys activity activities'))) {
-      menu = true;
+    // The share menu, or the app for ZIP files if the phone has only one.
+    const [, front = pkg] = /topResumedActivity=ActivityRecord\{\S+ u0 ([\w.]+)\//.exec(shell('dumpsys activity activities')) || [];
+    if (front !== pkg) {
       await sleep(1500);
-      shot(name);
+      if (!shared) shot(name);
+      shared = true;
       shell('input keyevent KEYCODE_BACK');
+      await sleep(1000);
     }
     return (await message.count()) && message.innerText();
   });
   shot(`${name}-after`);
-  return { said, menu };
+  return { said, shared };
 }
 const inDocuments = () => shell('ls /sdcard/Documents');
 const cached = () => Number(shell(`run-as ${pkg} sh -c 'cat cache/exports/*/*.zip 2>/dev/null | wc -c'`));
@@ -108,9 +111,9 @@ try {
   await button('BACKUP').waitFor();
   done('The chronicle is on the screen.');
 
-  const { said, menu } = await backup('1-enough-space');
+  const { said, shared: offered } = await backup('1-enough-space');
   assert.match(said, /^Saved to Documents: Zoë’s Reverie - Backup \d{4}-\d\d-\d\d \d{4}\.zip$/);
-  assert.ok(menu, 'the share menu opened');
+  assert.ok(offered, 'the file is offered for sharing');
   const file = said.slice('Saved to Documents: '.length);
   assert.equal(inDocuments(), file);
   const kept = adb('exec-out', `cat '/sdcard/Documents/${file}'`), shared = adb('exec-out', `run-as ${pkg} sh -c 'cat cache/exports/*/*.zip'`);
@@ -131,16 +134,19 @@ try {
   shell("rm /sdcard/Documents/*.zip");
   leave(90 * MB);
   const once = await backup('2-space-for-one-copy');
-  assert.equal(once.said, 'The backup was not saved. Try again and choose where to keep it.');
-  assert.ok(once.menu, 'the file can still be shared');
+  // Android only tells that nothing was chosen if the share menu was there.
+  assert.match(once.said, /^(Backup shared|The backup was not saved\. Try again and choose where to keep it\.)$/);
+  assert.ok(once.shared, 'the file is offered for sharing');
   assert.equal(inDocuments(), '');
   done('With space for one copy only, it can be shared, and Documents keeps no half file.');
 
   leave(30 * MB);
+  const before = cached();
   const never = await backup('3-no-space');
-  assert.deepEqual(never, { said: 'The backup was not saved. Is there enough space on this phone?', menu: false });
+  assert.deepEqual(never, { said: 'The backup was not saved. Is there enough space on this phone?', shared: false });
   assert.equal(inDocuments(), '');
-  done('Without enough space, the app says so.');
+  assert.equal(cached(), before, 'the phone gets its space back');
+  done('Without enough space, the app says so and leaves nothing behind.');
 
   leave(Infinity);
   shell(`run-as ${pkg} rm -r cache/exports`);
@@ -151,7 +157,7 @@ try {
     cleared = true;
   });
   assert.ok(cleared, 'the cache was cleared halfway');
-  assert.deepEqual(lost, { said: 'The backup was not saved. Is there enough space on this phone?', menu: false });
+  assert.deepEqual(lost, { said: 'The backup was not saved. Is there enough space on this phone?', shared: false });
   assert.equal(inDocuments(), '');
   done('If Android clears the cache halfway, the rest is not reported as saved.');
 
@@ -161,7 +167,7 @@ try {
 } catch (error) {
   console.error(error);
   try { shot('failed'); } catch { /* nothing to show */ }
-  writeFileSync('drill/logcat.txt', adb('logcat', '-d'));
   process.exitCode = 1;
 }
+writeFileSync('drill/logcat.txt', adb('logcat', '-d'));
 process.exit();
