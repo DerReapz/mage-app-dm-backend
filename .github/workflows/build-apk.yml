@@ -63,7 +63,7 @@ jobs:
       # The full and test apps are separate apps, so both fit on one phone.
       DM_ID: ${{ github.ref_name == 'main' && 'com.magesheet.dm' || 'com.magesheet.dmdashboard.staging' }}
       DM_NAME: ${{ github.ref_name == 'main' && 'Mage DM' || 'Mage DM Staging' }}
-      FILE: ${{ github.ref_name == 'main' && 'Mage-DM' || 'Mage-DM-test' }}
+      FILE: ${{ github.ref_name == 'main' && 'Mage-DM-Main' || 'Mage-DM-test' }}
       CHANNEL: mage-dm-${{ github.ref_name == 'main' && 'public' || 'staging' }}-apk
     steps:
       - name: Require the permanent signing key
@@ -131,7 +131,17 @@ jobs:
       - name: Install the Mage DM icon
         run: bash ../tools/scripts/launcher-icon.sh
       - name: Test Android updates and the recorder
-        run: cd android && ./gradlew :app:testDebugUnitTest --tests '*AppUpdatesTest' --tests '*RecorderTest' --no-daemon
+        # Maven Central refuses GitHub's shared addresses at busy times (429). Only that is tried again.
+        shell: bash
+        run: |
+          cd android
+          for pause in 60 180 0; do
+            if ./gradlew :app:testDebugUnitTest --tests '*AppUpdatesTest' --tests '*RecorderTest' --no-daemon 2>&1 | tee "$RUNNER_TEMP/tests.log"; then exit 0; fi
+            grep -qE 'Received status code 429|Failed to fetch maven artifact' "$RUNNER_TEMP/tests.log" || exit 1
+            echo "::warning::Maven Central refused a download."
+            sleep "$pause"
+          done
+          exit 1
       - name: Build the APK with the permanent signing key
         env:
           SIGNING_KEY: ${{ secrets.MAGE_SIGNING_KEY }}
@@ -198,7 +208,7 @@ jobs:
           cat feed/apk.json feed/releases.json
       - uses: actions/upload-artifact@v4
         with:
-          name: mage-dm-${{ github.ref_name == 'main' && 'public' || 'staging' }}-debug
+          name: mage-dm-${{ github.ref_name == 'main' && 'main' || 'staging' }}-debug
           path: feed/
           retention-days: 30
       - name: Prepare the commit
