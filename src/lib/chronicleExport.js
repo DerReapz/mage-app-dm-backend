@@ -141,22 +141,26 @@ export async function saveOnPhone({ Filesystem, Directory, Share }, file, parts,
   for (const { name } of files) {
     if (!(Date.now() - name < DAY)) await Filesystem.rmdir({ ...cache, path: `exports/${name}`, recursive: true }).catch(() => {});
   }
-  let uri = '';
+  const full = (cause) => new Error(`The ${noun} was not saved. Is there enough space on this phone?`, { cause });
+  let uri = '', size = 0;
   for await (const part of parts) {
     for (let i = 0; i < part.length; i += PIECE) {
       const piece = { ...made, data: toBase64(part.subarray(i, i + PIECE)) };
       try {
         if (uri) await Filesystem.appendFile(piece);
         else ({ uri } = await Filesystem.writeFile({ ...piece, recursive: true }));
-      } catch (cause) { throw new Error(`The ${noun} was not saved. Is there enough space on this phone?`, { cause }); }
+      } catch (e) { throw full(e); }
     }
+    size += part.length;
   }
-  let kept = true;
-  try { await Filesystem.copy({ from: made.path, directory: made.directory, to: file, toDirectory: Directory.Documents }); }
-  catch {
-    kept = false;
-    await Filesystem.deleteFile({ path: file, directory: Directory.Documents }).catch(() => {});
-  }
+  // When space runs out, Android may clear the cache between two pieces, and a copy
+  // just ends early. The plugin reports neither, only the size shows it.
+  const complete = (at) => Filesystem.stat(at).then((found) => found.size === size, () => false);
+  if (!await complete(made)) throw full();
+  const copy = { path: file, directory: Directory.Documents };
+  const kept = await Filesystem.copy({ from: made.path, directory: made.directory, to: copy.path, toDirectory: copy.directory })
+    .then(() => complete(copy), () => false);
+  if (!kept) await Filesystem.deleteFile(copy).catch(() => {});
   try {
     await Share.share({ title: file, files: [uri], dialogTitle: `Save or share the ${noun}` });
   } catch (e) {

@@ -69,7 +69,16 @@ function phone({ space = Infinity, documents = space, closed = false } = {}) {
       writeFile: async (o) => { sent.push(o.data.length); return put(at(o), Buffer.from(o.data, 'base64')); },
       // On Android, appending to a file that is gone starts a new one.
       appendFile: async (o) => { sent.push(o.data.length); put(at(o), Buffer.concat([files.get(at(o)) || Buffer.alloc(0), Buffer.from(o.data, 'base64')])); },
-      copy: async (o) => put(`${o.toDirectory}/${o.to}`, files.get(at({ directory: o.directory, path: o.from }))),
+      // On Android, a copy that runs out of space halfway ends early without an error.
+      copy: async (o) => {
+        const all = files.get(at({ directory: o.directory, path: o.from })), some = all.subarray(0, documents);
+        files.set(`${o.toDirectory}/${o.to}`, some);
+        if (!some.length && all.length) throw new Error('No space left on device');
+      },
+      stat: async (o) => {
+        if (!files.has(at(o))) throw new Error('File does not exist');
+        return { type: 'file', size: files.get(at(o)).length };
+      },
       deleteFile: async (o) => { if (!files.delete(at(o))) throw new Error('File does not exist'); },
       readdir: async (o) => {
         const names = [...files.keys()].filter((path) => path.startsWith(`${at(o)}/`)).map((path) => path.slice(at(o).length + 1).split('/')[0]);
@@ -109,6 +118,14 @@ test('a full phone keeps no half file in Documents', async () => {
   await assert.rejects(saveOnPhone(full, 'Ash.zip', [noise(3000000)], 'backup'), /The backup was not saved.*space/);
   assert.ok(!full.files.has('DOCUMENTS/Ash.zip'));
   assert.deepEqual(full.shared, []);
+});
+
+test('a file that Android cleared from the cache halfway is not reported as saved', async () => {
+  const p = phone();
+  async function* cleared() { yield noise(9); p.files.clear(); yield noise(5); }
+  await assert.rejects(saveOnPhone(p, 'Ash.zip', cleared(), 'backup'), /The backup was not saved.*space/);
+  assert.ok(!p.files.has('DOCUMENTS/Ash.zip'));
+  assert.deepEqual(p.shared, []);
 });
 
 test('the phone does not collect old exports', async (t) => {
