@@ -14,3 +14,8 @@
 .satellite-people { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:8px; font:15px 'EB Garamond',serif; }
 .satellite-people span { display:inline-flex; align-items:center; gap:5px; overflow-wrap:anywhere; }
 .satellite-people i { width:12px; height:12px; border-radius:50%; flex:none; box-shadow:0 0 0 1px #0008,0 0 0 2px #fff3; }
+.satellite-search { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
+.satellite-search input { flex:1 1 170px; min-width:0; padding:7px 9px; border-radius:2px; font:16px 'EB Garamond',serif; }
+.satellite-search p { flex:1 0 100%; font:14px 'EB Garamond',serif; }
+.satellite-search .satellite-place { background:transparent; border-radius:3px; padding:8px 10px; cursor:pointer; text-align:left;
+  font:15px 'EB Garamond',serif; overflow-wrap:anywhere; }

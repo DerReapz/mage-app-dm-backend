@@ -4,7 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import './satellite.css';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
-import { NO_INK, STROKE, inkColor, inkWidth, parsePlace, readable, readStrokes, tidyPoints } from './satellite.js';
+import { NO_INK, STROKE, findPlaces, inkColor, inkWidth, parsePlace, readable, readStrokes, tidyPoints } from './satellite.js';
 
 const TILES = 'https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token={token}';
 const SOURCES = 'Powered by Esri | Esri, Vantor, Earthstar Geographics, and the GIS User Community';
@@ -24,6 +24,7 @@ export default function Satellite({ sessionId, me, isDM, info, onPeople, home, o
   const [history, setHistory] = useState({ undo: [], redo: [] });
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState(false);
+  const [search, setSearch] = useState(null); // { text, places, note, busy } while it is open
   const frame = useRef(null), map = useRef(null), ink = useRef(null);
   const lines = useRef(new Map()), markers = useRef(new Map()), held = useRef(null);
   const now = useRef({});
@@ -64,6 +65,9 @@ export default function Satellite({ sessionId, me, isDM, info, onPeople, home, o
     tiles.on('tileerror', () => setTrouble(true)).on('tileload', () => setTrouble(false)).addTo(map.current);
     return () => { tiles.remove(); };
   }, [info.key]);
+
+  // The owner may have replaced the key since this was opened.
+  useEffect(() => { if (trouble) onPeople(); }, [trouble]);
 
   // Someone brought everyone to another place.
   const opened = useRef(home);
@@ -277,12 +281,29 @@ export default function Satellite({ sessionId, me, isDM, info, onPeople, home, o
     if (error) { to({ lat: before?.lat ?? null, lng: before?.lng ?? null }); onMsg(`Move failed: ${error.message}`); }
   };
 
-  const goTo = () => {
-    const text = window.prompt('Paste coordinates (such as 41.8781, -87.6298) or a Google Maps link:');
-    if (!text) return;
-    const to = parsePlace(text);
-    if (to) map.current.setView([to.lat, to.lng], to.zoom);
-    else onMsg('No coordinates found in that. In Google Maps, hold a finger on a place to see them.');
+  const show = ({ lat, lng, zoom, extent: e }) => {
+    const m = map.current;
+    // Drawings are at the scale of streets, so even a single house is shown with its surroundings.
+    if (zoom) m.setView([lat, lng], zoom);
+    else if (e && e.ymin < e.ymax && e.xmin < e.xmax) m.fitBounds([[e.ymin, e.xmin], [e.ymax, e.xmax]], { maxZoom: 17 });
+    else m.setView([lat, lng], 15);
+  };
+  const find = async (e) => {
+    e.preventDefault();
+    const text = search.text.trim();
+    if (!text || search.busy) return;
+    e.currentTarget.querySelector('input').blur(); // puts the keyboard away
+    const point = parsePlace(text);
+    if (point) { show(point); setSearch(null); return; }
+    setSearch((s) => ({ ...s, busy: true, places: [], note: '' }));
+    let places = [], note = '';
+    try {
+      places = await findPlaces(text, view.current(), info.key);
+      if (!places.length) note = 'Nothing found. Try only the name of the town, or add the country.';
+    } catch (error) { note = error.message; }
+    if (!map.current?.getContainer().isConnected) return;
+    setSearch((s) => s && { ...s, busy: false, places, note });
+    if (places.length) show(places[0]);
   };
 
   const button = (on, tint = G.goldDim) => ({
@@ -310,13 +331,28 @@ export default function Satellite({ sessionId, me, isDM, info, onPeople, home, o
         </div>
         <button onClick={() => step('undo', 'redo')} disabled={busy || !history.undo.length} style={off(!history.undo.length, button())}>↶ UNDO</button>
         <button onClick={() => step('redo', 'undo')} disabled={busy || !history.redo.length} style={off(!history.redo.length, button())}>↷ REDO</button>
-        <button onClick={goTo} style={button()}>GO TO</button>
+        <button onClick={() => setSearch(search ? null : { text: '', places: [], note: '' })} aria-expanded={!!search} style={button(!!search)}>🔍 FIND PLACE</button>
         <button onClick={() => map.current.setView([home.lat, home.lng], home.zoom)} title="Back to where the map opens" style={button()}>⌖ START</button>
         {onHome && <button onClick={() => onHome(view.current())} disabled={busy}
           title="Everyone's map moves to what you see now, and opens there from now on" style={button()}>BRING ALL HERE</button>}
         <button onClick={() => clear(false)} disabled={busy} style={danger}>✕ MY INK</button>
         {isDM && <button onClick={() => clear(true)} disabled={busy} style={danger}>✕ ALL INK</button>}
       </div>
+      {search && (
+        <form className="satellite-search" role="search" onSubmit={find}>
+          <input autoFocus value={search.text} onChange={(e) => setSearch({ ...search, text: e.target.value })} enterKeyHint="search"
+            aria-label="Place to find" placeholder="Town, street or landmark" autoComplete="off" maxLength={500}
+            style={{ background: G.surface, border: `1px solid ${G.border}`, color: G.text }} />
+          <button disabled={search.busy || !search.text.trim()} style={off(search.busy || !search.text.trim(), button())}>{search.busy ? 'SEARCHING…' : 'GO'}</button>
+          <button type="button" data-back aria-label="Close the search" onClick={() => setSearch(null)} style={button()}>✕</button>
+          {search.note && <p role="status" style={{ color: G.textDim }}>{search.note}</p>}
+          {search.places.length > 1 && <p style={{ color: G.muted }}>Not the right one?</p>}
+          {search.places.length > 1 && search.places.map((p) => (
+            <button type="button" key={p.name} className="satellite-place" onClick={() => show(p)}
+              style={{ border: `1px solid ${G.border}`, color: G.text }}>{p.name}</button>
+          ))}
+        </form>
+      )}
       <div style={{ position: 'relative', border: `1px solid ${G.border}`, borderRadius: 3 }}>
         <div ref={frame} className={`satellite${mode === 'move' ? '' : ' drawing'}`} onContextMenu={(e) => e.preventDefault()} />
         {trouble && <div className="satellite-note" role="status">

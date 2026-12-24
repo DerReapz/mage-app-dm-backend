@@ -27,12 +27,46 @@ export function tidyPoints(points, most = 4000) {
 // Reads "41.88, -87.63", "41.88° N, 87.63° W" or a Google Maps address.
 export function parsePlace(text) {
   const at = /@(-?[\d.]+),(-?[\d.]+)(?:,([\d.]+)z)?/.exec(text);
-  const plain = at || /(-?\d+(?:\.\d+)?)\s*°?\s*([NS])?\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*°?\s*([EW])?/i.exec(text);
+  const plain = at || /^[\s(]*(-?\d+(?:\.\d+)?)\s*°?\s*([NS])?\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*°?\s*([EW])?[\s)]*$/i.exec(text);
   if (!plain) return null;
   const lat = at ? Number(at[1]) : Number(plain[1]) * (/s/i.test(plain[2]) ? -1 : 1);
   const lng = at ? Number(at[2]) : Number(plain[3]) * (/w/i.test(plain[4]) ? -1 : 1);
   if (!(Math.abs(lat) <= 85 && Math.abs(lng) <= 180)) return null;
   return { lat, lng, zoom: Math.min(20, Math.max(2, Number(at?.[3]) || 16)) };
+}
+
+// ── Places by name, from Esri's World Geocoding Service ──
+const SEARCH = 'https://geocode-api.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates';
+const plainText = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+async function lookUp(text, near, key, get) {
+  const query = new URLSearchParams({ f: 'json', singleLine: text.slice(0, 200), maxLocations: 6, outFields: 'Addr_type', token: key });
+  if (near) query.set('location', `${near.lng},${near.lat}`);
+  let reply;
+  try { reply = await (await get(`${SEARCH}?${query}`)).json(); } catch { throw new Error('No answer from the place search. Check your connection.'); }
+  // 498 and 499 are about the key itself, 403 about what it may do.
+  if ([401, 403, 498, 499].includes(reply.error?.code)) throw new Error('Searching by name is not switched on for the Esri key, or its free searches are used up. Coordinates still work.');
+  if (reply.error) throw new Error(reply.error.message || 'The place search did not work.');
+  return (reply.candidates || []).filter((c) => Number.isFinite(c.location?.x) && Number.isFinite(c.location?.y) && Math.abs(c.location.y) <= 85)
+    .map((c) => ({ name: c.address, lat: c.location.y, lng: c.location.x, score: c.score, area: c.attributes?.Addr_type === 'Locality', extent: c.extent }));
+}
+
+// Finds places, best first. People mix up the areas around a place ("Chatham, London, Essex"
+// is in Kent), so without a good match the first name is searched near the others.
+export async function findPlaces(text, near, key, get = (url) => fetch(url)) {
+  const [first, ...around] = text.split(',').map((part) => part.trim()).filter(Boolean);
+  if (!first) return [];
+  const named = (p) => ` ${plainText(p.name)} `.includes(` ${plainText(first)} `);
+  let found = await lookUp(text, near, key, get);
+  if (around.length && !(found[0]?.score >= 90 && named(found[0]))) {
+    const [area] = await lookUp(around.join(', '), null, key, get);
+    const closer = await lookUp(first, area || near, key, get);
+    // Without a house number, a town comes before a street of the same name.
+    const rank = (p) => (named(p) ? 0 : 2) + (/\d/.test(text) || p.area ? 0 : 1);
+    found = [...found, ...closer].sort((a, b) => rank(a) - rank(b));
+  }
+  const names = new Set();
+  return found.filter((p) => !names.has(p.name) && names.add(p.name)).slice(0, 5);
 }
 
 // The key and who draws in which color, or null before database update 024.
