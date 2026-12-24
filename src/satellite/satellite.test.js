@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inkColor, inkWidth, NO_INK, parsePlace, readable, readSatellite, readStrokes, tidyPoints } from './satellite.js';
+import { findPlaces, inkColor, inkWidth, NO_INK, parsePlace, readable, readSatellite, readStrokes, tidyPoints } from './satellite.js';
 
 test('nobody shares a color, however many play', () => {
   const colors = Array.from({ length: 40 }, (_, slot) => inkColor(slot));
@@ -37,7 +37,7 @@ test('places can be pasted', () => {
   assert.deepEqual(at('33.8° S, 151.2° E'), [-33.8, 151.2, 16]);
   assert.deepEqual(at('https://www.google.com/maps/place/X/@41.8781,-87.6298,12.5z/data=!3m1'), [41.8781, -87.6298, 12.5]);
   assert.deepEqual(at('https://www.google.com/maps/@41.8781,-87.6298,950m/data=!3m1!1e3'), [41.8781, -87.6298, 16]);
-  for (const text of ['', 'Chicago', '99, 10', '10, 200', '12']) assert.equal(parsePlace(text), null, text);
+  for (const text of ['', '12 5 Main Street', '221 Baker Street, 10', 'Chicago', '99, 10', '10, 200', '12']) assert.equal(parsePlace(text), null, text);
 });
 
 test('without the database update there is no satellite view, other errors are told', async () => {
@@ -57,4 +57,46 @@ test('more than 1,000 lines all arrive', async () => {
     return query;
   } };
   assert.equal((await readStrokes(client, 's')).length, 2300);
+});
+
+// Answers from a list of searches, and remembers what was asked.
+function esri(answers) {
+  const asked = [];
+  const get = async (url) => {
+    const query = new URL(url).searchParams;
+    asked.push([query.get('singleLine'), query.get('location')]);
+    const answer = answers[query.get('singleLine')];
+    return { json: async () => (answer?.error ? answer : { candidates: (answer || []).map(([address, score, Addr_type, y = 51, x = 0]) =>
+      ({ address, score, location: { x, y }, attributes: { Addr_type } })) }) };
+  };
+  return { asked, get };
+}
+
+test('a good match takes one search', async () => {
+  const { asked, get } = esri({ 'Chatham, Kent': [['Chatham, Kent, England', 98, 'Locality'], ['Kent', 85, 'Locality']] });
+  const places = await findPlaces('Chatham, Kent', { lat: 40, lng: -70 }, 'k', get);
+  assert.deepEqual(places.map((p) => p.name), ['Chatham, Kent, England', 'Kent']);
+  assert.deepEqual(asked, [['Chatham, Kent', '-70,40']]);
+});
+
+test('a town is found with the wrong areas behind it', async () => {
+  for (const whole of [[], [['London, England', 80, 'Locality']], [['Chatham Avenue, London', 86, 'StreetName']], [['Essex, England', 95, 'Locality']]]) {
+    const { asked, get } = esri({ 'Chatham, London, Essex': whole, 'London, Essex': [['London, England', 88, 'Locality', 51.5, -0.1]],
+      Chatham: [['Chatham, Kent, England', 100, 'Locality'], ['Chatham, Ontario', 100, 'Locality']] });
+    const places = await findPlaces('Chatham, London, Essex', { lat: 0, lng: 0 }, 'k', get);
+    assert.equal(places[0].name, 'Chatham, Kent, England');
+    assert.deepEqual(asked.at(-1), ['Chatham', '-0.1,51.5'], 'near the other names');
+  }
+});
+
+test('an address with a typing error stays with the address', async () => {
+  const { get } = esri({ '10 Downing Street, Londn': [['10 Downing Street, London', 88, 'PointAddress']], '10 Downing Street': [['10 Downing Street, Ohio', 100, 'PointAddress']] });
+  assert.equal((await findPlaces('10 Downing Street, Londn', null, 'k', get))[0].name, '10 Downing Street, London');
+});
+
+test('searching says what is wrong', async () => {
+  assert.deepEqual(await findPlaces(' , ', null, 'k', () => assert.fail()), []);
+  assert.deepEqual(await findPlaces('Nowhere', null, 'k', esri({}).get), []);
+  await assert.rejects(findPlaces('X', null, 'k', esri({ X: { error: { code: 403, message: 'no' } } }).get), /not switched on/);
+  await assert.rejects(findPlaces('X', null, 'k', async () => { throw TypeError('Failed to fetch'); }), /connection/);
 });
