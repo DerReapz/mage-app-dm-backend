@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useTheme } from './context/ThemeContext.jsx';
 import { useAppUpdates } from './components/AppUpdates.jsx';
 import RecordingBar, { useRecordingFeed } from './components/RecordingBar.jsx';
+import { Toast } from './components/SharedUI.jsx';
+import { useBackup } from './components/useBackup.js';
 import { supabase } from './lib/supabase.js';
 import { sessionCharacters } from './lib/characterEdition.js';
 import LoginScreen          from './screens/LoginScreen.jsx';
@@ -12,10 +14,17 @@ import CharacterSheetView   from './screens/CharacterSheetView.jsx';
 export default function App() {
   const [uid, setUid] = useState(null);
   useRecordingFeed(uid);
-  return <><RecordingBar style={{ position: 'sticky', top: 0, zIndex: 150 }} /><Screens onUser={setUid} /></>;
+  const backup = useBackup();
+  return (
+    <>
+      <RecordingBar style={{ position: 'sticky', top: 0, zIndex: 150 }} />
+      <Screens onUser={setUid} backup={backup} />
+      <Toast msg={backup.message} />
+    </>
+  );
 }
 
-function Screens({ onUser }) {
+function Screens({ onUser, backup }) {
   const G = useTheme();
   const updates = useAppUpdates();
   const [user,    setUser]    = useState(null);
@@ -90,6 +99,7 @@ function Screens({ onUser }) {
     <SessionsListScreen
       user={user}
       updates={updates}
+      backup={backup}
       onOpenSession={(s) => setSession(s)}
       onSignOut={() => setUser(null)}
     />

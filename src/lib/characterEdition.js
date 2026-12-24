@@ -50,15 +50,12 @@ export function describeCharacter(row) {
   return { id, version, name, supported, label: label + ' · schema ' + version };
 }
 
-// Use a narrow projection for downloadable session backups. Older servers
-// lack the metadata columns until migration 012 is deployed.
-export async function sessionCharacters(client, sessionId, backup = false) {
+// Older servers lack the metadata columns until migration 012 is deployed.
+export async function sessionCharacters(client, sessionId) {
   const query = extended => {
-    const columns = ['id', 'name', 'sheet', 'updated_at', 'profiles:player_id(handle)'];
-    if (!backup) columns.push('player_id');
+    const columns = ['id', 'name', 'sheet', 'updated_at', 'profiles:player_id(handle)', 'player_id'];
     if (extended) columns.push('edition_id', 'schema_version', 'source_char_id');
-    const request = client.from('characters').select(columns.join(',')).eq('session_id', sessionId);
-    return backup ? request : request.order('updated_at', { ascending: false });
+    return client.from('characters').select(columns.join(',')).eq('session_id', sessionId).order('updated_at', { ascending: false });
   };
   const result = await query(true);
   if (result.error?.code === '42703' && /\b(edition_id|schema_version|source_char_id)\b/.test(result.error.message)) {

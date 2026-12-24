@@ -63,6 +63,19 @@ cd android && ./gradlew assembleDebug
 # → android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
+## Backup
+
+**BACKUP** beside a chronicle saves everything in it as one ZIP file, in the phone's Documents folder and wherever the share menu sends it:
+
+| In the ZIP | Contents |
+| --- | --- |
+| `Chronicle.docx` | All chapters in order, the same document as EXPORT |
+| `Transcripts` | One Word document per recording |
+| `Maps` | Every map picture, from the library and the map in use |
+| `backup.json` | Everything as data, also characters, rewards, drawings, tokens and chapters in the trash |
+
+If a map picture cannot be loaded, the app names it. If anything else cannot be read, no file is saved. Voices that Mage remembers belong to the players and are not in it. The apps cannot load a backup back into Mage yet. After a database update that adds a table, add it to `src/lib/backup.js`.
+
 ## Repo layout
 
 ```

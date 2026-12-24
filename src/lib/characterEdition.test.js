@@ -21,19 +21,19 @@ test('unknown, future and malformed sheets use the original read-only data', () 
   }
 });
 
-test('session backup requests metadata, with a restricted legacy retry', async () => {
+test('the roster requests metadata, with a restricted legacy retry', async () => {
   const calls = [];
   let code = '42703';
   const client = { from: () => ({ select(columns) {
     calls.push(columns);
-    return { eq: () => columns.includes('edition_id') ?
-      { error: { code, message: 'missing edition_id' } } : { data: [row] } };
+    return { eq: () => ({ order: () => columns.includes('edition_id') ?
+      { error: { code, message: 'missing edition_id' } } : { data: [row] } }) };
   } }) };
-  assert.deepEqual((await sessionCharacters(client, 's', true)).data, [row]);
+  assert.deepEqual((await sessionCharacters(client, 's')).data, [row]);
   assert.match(calls[0], /edition_id,schema_version,source_char_id/);
   assert.equal(calls.length, 2);
   code = '42501';
-  assert.equal((await sessionCharacters(client, 's', true)).error.code, code);
+  assert.equal((await sessionCharacters(client, 's')).error.code, code);
   assert.equal(calls.length, 3);
 });
 
