@@ -94,7 +94,7 @@ export default function RelationsPanel({ sessionId, rows, onOpenChart }) {
         }}>Show all to players</button>
         <button disabled={busy || !choices.length} onClick={hideAll}>Hide all</button>
       </div>}
-      <MassChart map={map} choose={choose} details={(person, ties, other) => <>
+      <MassChart map={map} keep={'mage_web_' + sessionId} choose={choose} details={(person, ties, other) => <>
         {choose && check(person.id, 'Players see ' + person.name, person.shown, on => set(partsOf(person, map), on))}
         {ties.length > 0 && <p>{choose ? 'Connections players see. Showing one also shows both people.' : 'Connections'}</p>}
         {ties.map(e => {

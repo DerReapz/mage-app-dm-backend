@@ -23,32 +23,35 @@ export function position(x, y) {
   return { x: Math.min(100, Math.max(0, x)), y: Math.min(100, Math.max(0, y)) };
 }
 
-export const minZoom = .25;
+// A place on the endless web is kept as wx and wy. Beside it stay the x and y, 0 to 100,
+// that versions before 2.4.4 and the printed sheet use.
+const across = 3, down = 4, far = 1e5;
+const tenth = n => Math.round(Math.min(far, Math.max(-far, n)) * 10) / 10 + 0;
 
-// The zoom at which this many members fit side by side. Six fit at full size.
-export function fitZoom(count) {
-  return Math.min(1, Math.max(minZoom, Math.sqrt(6 / Math.max(1, count))));
+export function placeAt({ x, y }) {
+  const wx = tenth(x), wy = tenth(y);
+  return { ...position(50 + wx / across, 50 + wy / down), wx, wy };
 }
 
-export function clampZoom(zoom) {
-  return Math.min(1, Math.max(minZoom, zoom));
+export function placeOf(member) {
+  const old = position(50 + member.wx / across, 50 + member.wy / down);
+  // Where the two disagree, an earlier version moved the member since.
+  const pick = (w, was, now, scale) => Number.isFinite(w) && Math.abs(was - now) < .01 ? w : (now - 50) * scale;
+  return { x: pick(member.wx, old.x, member.x, across), y: pick(member.wy, old.y, member.y, down) };
 }
 
-export function freePosition(members) {
-  if (members.length < 6) {
-    const angle = members.length * 2.4;
-    return { x: 50 + 44 * Math.cos(angle), y: 50 + 44 * Math.sin(angle) };
-  }
-  // A larger chart fills up from its widest gap.
-  let best, widest = -1;
-  for (let y = 5; y <= 95; y += 5) for (let x = 5; x <= 95; x += 5) {
-    const gap = Math.min(...members.map(m => Math.hypot(m.x - x, m.y - y)));
-    if (gap > widest) { widest = gap; best = { x, y }; }
-  }
-  return best;
+// Members with an x and y, 0 to 100, for a small drawing of the whole chart.
+export function onPaper(members) {
+  const places = members.map(placeOf);
+  const squeeze = (axis, scale) => {
+    const all = places.map(p => p[axis] / scale + 50), low = Math.min(0, ...all), high = Math.max(100, ...all);
+    return n => (n / scale + 50 - low) / (high - low) * 100;
+  };
+  const x = squeeze('x', across), y = squeeze('y', down);
+  return members.map((m, i) => ({ ...m, x: x(places[i].x), y: y(places[i].y) }));
 }
 
-const memberFields = ['name', 'x', 'y'], linkFields = ['from', 'to', 'label'];
+const memberFields = ['name', 'x', 'y', 'wx', 'wy'], linkFields = ['from', 'to', 'label'];
 const known = list => new Map((Array.isArray(list) ? list : []).filter(item => typeof item?.id === 'string').map(item => [item.id, item]));
 
 function changes(before, after, fields) {
@@ -56,8 +59,8 @@ function changes(before, after, fields) {
   for (const item of after) {
     const was = old.get(item.id);
     old.delete(item.id);
-    const changed = fields.filter(key => !was || was[key] !== item[key]);
-    if (changed.length) found[item.id] = Object.fromEntries(changed.map(key => [key, item[key]]));
+    const changed = fields.filter(key => item[key] !== undefined && was?.[key] !== item[key]);
+    if (changed.length || !was) found[item.id] = Object.fromEntries(changed.map(key => [key, item[key]]));
   }
   for (const id of old.keys()) found[id] = null;
   return found;
@@ -96,7 +99,8 @@ function patched(list, patch, fields, valid) {
 // keep the other person's changes.
 export function applyPatch(chart, patch) {
   const members = patched(chart?.members, patch?.members, memberFields, m =>
-    typeof m.name === 'string' && m.name.trim() && m.name.length <= 80 && Number.isFinite(m.x) && Number.isFinite(m.y))
+    typeof m.name === 'string' && m.name.trim() && m.name.length <= 80 && Number.isFinite(m.x) && Number.isFinite(m.y)
+    && [m.wx, m.wy].every(n => n === undefined || Number.isFinite(n)))
     .map(m => m.x < 0 || m.x > 100 || m.y < 0 || m.y > 100 ? { ...m, ...position(m.x, m.y) } : m);
   const present = new Set(members.map(m => m.id));
   const links = [];

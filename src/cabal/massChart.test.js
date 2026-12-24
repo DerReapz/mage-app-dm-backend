@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fitZoom } from './cabal.js';
 import { arrange, gather, joinCharts, partsOf } from './massChart.js';
+import { boxSize } from './web.js';
 
 const m = (id, name) => ({ id, name, x: 0, y: 0 });
 const l = (id, from, to, label) => ({ id, from, to, label });
@@ -44,16 +44,14 @@ test('a line players can see stays on the DM’s map when the chart changes', ()
 });
 
 test('people get their own place, and keep it when someone joins', () => {
-  const big = n => ({ nodes: Array.from({ length: n }, (_, i) => ({ id: 'n' + i, pc: i < 5 })),
+  const big = n => ({ nodes: Array.from({ length: n }, (_, i) => ({ id: 'n' + i, name: 'Person ' + i, pc: i < 5 })),
     edges: Array.from({ length: n - 5 }, (_, i) => ({ from: 'n' + (i % 5), to: 'n' + (i + 5) })) });
   const spots = arrange(big(40)), list = [...spots.values()];
-  assert.ok(list.every(p => p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100));
-  // Cards as large as on a phone that shows the whole map.
-  const zoom = fitZoom(40), wide = 96 * zoom / (338 - 102 * zoom) * 100, tall = 42 * zoom / (440 - 60 * zoom) * 100;
+  const { w, h } = boxSize('Person 10');
   list.forEach((a, i) => list.slice(i + 1).forEach(b =>
-    assert.ok(Math.abs(a.x - b.x) >= wide || Math.abs(a.y - b.y) >= tall, 'cards overlap')));
+    assert.ok(Math.abs(a.x - b.x) >= w + 15 || Math.abs(a.y - b.y) >= h + 15, 'boxes too close')));
   const next = arrange(big(41), spots);
   const moved = [...spots].map(([id, p]) => Math.hypot(p.x - next.get(id).x, p.y - next.get(id).y));
-  assert.ok(moved.reduce((a, b) => a + b) / moved.length < 2, 'moved ' + moved);
+  assert.ok(moved.every(far => far < 1e-9), 'moved ' + moved);
   assert.deepEqual(arrange({ nodes: [], edges: [] }), new Map());
 });

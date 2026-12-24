@@ -1,6 +1,7 @@
 // Joins the Cabal charts of a chronicle into one relationship map. People with the
 // same name are one person. Keep src/cabal identical in the player and DM apps.
-import { emptyChart, fitZoom, position } from './cabal.js';
+import { emptyChart } from './cabal.js';
+import { boxSize, roomFor, separate } from './web.js';
 
 const nameKey = name => String(name || '').trim().toLowerCase();
 export const pcId = character => character.id + '/';
@@ -99,6 +100,7 @@ export function partsOf(choice, { nodes }) {
 export function arrange({ nodes, edges }, before = new Map()) {
   const spots = new Map();
   const pcs = nodes.filter(n => n.pc).length || 1;
+  const gap = 150, wide = gap * Math.sqrt(Math.max(4, nodes.length));
   let turn = 0, other = 0;
   const near = new Map(nodes.map(n => [n.id, []]));
   for (const e of edges) { near.get(e.from).push(e.to); near.get(e.to).push(e.from); }
@@ -106,24 +108,22 @@ export function arrange({ nodes, edges }, before = new Map()) {
     if (before.has(n.id)) { spots.set(n.id, { ...before.get(n.id) }); continue; }
     const friend = near.get(n.id).map(id => spots.get(id)).find(Boolean);
     const angle = n.pc ? turn++ / pcs * 2 * Math.PI : ++other * 2.4;
-    const reach = n.pc ? 30 : friend ? 12 : 40;
-    const middle = !n.pc && friend || { x: 50, y: 50 };
+    const reach = n.pc ? wide * .4 : friend ? gap : wide * .5;
+    const middle = !n.pc && friend || { x: 0, y: 0 };
     spots.set(n.id, { x: middle.x + reach * Math.cos(angle), y: middle.y + reach * Math.sin(angle) });
   }
   const list = nodes.map(n => spots.get(n.id));
-  const gap = 78 / Math.sqrt(Math.max(4, list.length));
   const pull = [...new Set(edges.map(e => e.from + '\n' + e.to))].map(k => k.split('\n').map(id => spots.get(id)));
   // With most people known, only the newcomers look for a place.
   const settled = nodes.filter(n => before.has(n.id)).length > nodes.length / 2;
   const rounds = settled ? 0 : list.length > 150 ? 120 : 300;
   for (let round = 0; round < rounds; round++) {
-    const heat = 6 * (1 - round / rounds);
-    const force = new Map(list.map(p => [p, { x: (50 - p.x) * .03, y: (50 - p.y) * .03 }]));
+    const heat = gap / 2 * (1 - round / rounds);
+    const force = new Map(list.map(p => [p, { x: -p.x * .03, y: -p.y * .03 }]));
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
       const a = list[i], b = list[j];
-      // Cards are wider than they are tall.
-      const dx = a.x - b.x || (i - j) * .01, dy = a.y - b.y || .01;
-      const push = gap * gap / Math.max(1, dx * dx + dy * dy);
+      const dx = a.x - b.x || i - j, dy = a.y - b.y || 1;
+      const push = gap * gap / (dx * dx + dy * dy);
       force.get(a).x += dx * push; force.get(a).y += dy * push;
       force.get(b).x -= dx * push; force.get(b).y -= dy * push;
     }
@@ -138,28 +138,12 @@ export function arrange({ nodes, edges }, before = new Map()) {
       p.y += f.y / size * step;
     }
   }
-  if (settled) for (const p of list) Object.assign(p, position(p.x, p.y));
-  // Use the whole frame.
-  else if (list.length > 1) for (const axis of ['x', 'y']) {
+  if (!settled && list.length > 1) for (const [axis, size] of [['x', wide], ['y', wide * 1.3]]) {
     const low = Math.min(...list.map(p => p[axis])), span = Math.max(...list.map(p => p[axis])) - low;
-    for (const p of list) p[axis] = span < 1 ? 50 : (p[axis] - low) / span * 100;
+    for (const p of list) p[axis] = span < 1 ? 0 : ((p[axis] - low) / span - .5) * size;
   }
-  // Move cards off each other, at the size they have when the whole map shows on a phone.
-  const zoom = fitZoom(list.length), wide = 102 * zoom / (338 - 102 * zoom) * 100, tall = 48 * zoom / (440 - 60 * zoom) * 100;
-  for (let round = 0, clash = true; clash && round < 200; round++) {
-    clash = false;
-    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
-      const a = list[i], b = list[j];
-      const x = wide - Math.abs(a.x - b.x), y = tall - Math.abs(a.y - b.y);
-      if (x <= .01 || y <= .01) continue;
-      clash = true;
-      const axis = x / wide < y / tall ? 'x' : 'y', by = axis === 'x' ? x : y;
-      const [low, high] = a[axis] < b[axis] ? [a, b] : [b, a];
-      low[axis] -= by / 2; high[axis] += by / 2;
-      // At the edge, the other card makes all the room.
-      if (low[axis] < 0) { high[axis] = Math.min(100, high[axis] - low[axis]); low[axis] = 0; }
-      if (high[axis] > 100) { low[axis] = Math.max(0, low[axis] - high[axis] + 100); high[axis] = 100; }
-    }
+  if (!settled) for (const box of separate(nodes.map(n => ({ id: n.id, ...spots.get(n.id), ...boxSize(n.name) })), roomFor(edges))) {
+    spots.set(box.id, { x: box.x, y: box.y });
   }
   return spots;
 }
