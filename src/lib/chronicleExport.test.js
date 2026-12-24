@@ -116,15 +116,25 @@ test('a full phone keeps no half file in Documents', async () => {
   assert.deepEqual([...small.files.keys()], small.shared.map((uri) => uri.slice(8)));
   const full = phone({ space: 2000000 });
   await assert.rejects(saveOnPhone(full, 'Ash.zip', [noise(3000000)], 'backup'), /The backup was not saved.*space/);
-  assert.ok(!full.files.has('DOCUMENTS/Ash.zip'));
+  assert.deepEqual([...full.files.keys()], [], 'the phone gets its space back');
   assert.deepEqual(full.shared, []);
+});
+
+test('a file that cannot be made leaves nothing behind', async () => {
+  const p = phone();
+  await saveOnPhone(p, 'Yesterday.zip', [noise(9)], 'backup');
+  const before = [...p.files.keys()];
+  async function* broken() { yield noise(9); throw new Error('Out of ink'); }
+  await new Promise((r) => setTimeout(r, 5)); // folders are named by the time
+  await assert.rejects(saveOnPhone(p, 'Ash.zip', broken(), 'backup'), /Out of ink/);
+  assert.deepEqual([...p.files.keys()], before);
 });
 
 test('a file that Android cleared from the cache halfway is not reported as saved', async () => {
   const p = phone();
   async function* cleared() { yield noise(9); p.files.clear(); yield noise(5); }
   await assert.rejects(saveOnPhone(p, 'Ash.zip', cleared(), 'backup'), /The backup was not saved.*space/);
-  assert.ok(!p.files.has('DOCUMENTS/Ash.zip'));
+  assert.deepEqual([...p.files.keys()], []);
   assert.deepEqual(p.shared, []);
 });
 

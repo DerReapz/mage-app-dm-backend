@@ -136,27 +136,31 @@ const PIECE = 0x100000, DAY = 86400000;
 export async function saveOnPhone({ Filesystem, Directory, Share }, file, parts, noun) {
   // Each file gets a folder of its own, named by the time. Another one may still be
   // in the making, or in use by a mail app, so only those older than a day are cleared.
-  const cache = { directory: Directory.Cache }, made = { ...cache, path: `exports/${Date.now()}/${file}` };
+  const cache = { directory: Directory.Cache }, folder = `exports/${Date.now()}`, made = { ...cache, path: `${folder}/${file}` };
   const { files } = await Filesystem.readdir({ ...cache, path: 'exports' }).catch(() => ({ files: [] }));
   for (const { name } of files) {
     if (!(Date.now() - name < DAY)) await Filesystem.rmdir({ ...cache, path: `exports/${name}`, recursive: true }).catch(() => {});
   }
-  const full = (cause) => new Error(`The ${noun} was not saved. Is there enough space on this phone?`, { cause });
+  const full = (cause) => { throw new Error(`The ${noun} was not saved. Is there enough space on this phone?`, { cause }); };
   let uri = '', size = 0;
-  for await (const part of parts) {
-    for (let i = 0; i < part.length; i += PIECE) {
-      const piece = { ...made, data: toBase64(part.subarray(i, i + PIECE)) };
-      try {
-        if (uri) await Filesystem.appendFile(piece);
-        else ({ uri } = await Filesystem.writeFile({ ...piece, recursive: true }));
-      } catch (e) { throw full(e); }
-    }
-    size += part.length;
-  }
   // When space runs out, Android may clear the cache between two pieces, and a copy
   // just ends early. The plugin reports neither, only the size shows it.
   const complete = (at) => Filesystem.stat(at).then((found) => found.size === size, () => false);
-  if (!await complete(made)) throw full();
+  try {
+    for await (const part of parts) {
+      for (let i = 0; i < part.length; i += PIECE) {
+        const piece = { ...made, data: toBase64(part.subarray(i, i + PIECE)) };
+        if (uri) await Filesystem.appendFile(piece).catch(full);
+        else ({ uri } = await Filesystem.writeFile({ ...piece, recursive: true }).catch(full));
+      }
+      size += part.length;
+    }
+    if (!await complete(made)) full();
+  } catch (e) {
+    // An unfinished file would keep a full phone full.
+    await Filesystem.rmdir({ ...cache, path: folder, recursive: true }).catch(() => {});
+    throw e;
+  }
   const copy = { path: file, directory: Directory.Documents };
   const kept = await Filesystem.copy({ from: made.path, directory: made.directory, to: copy.path, toDirectory: copy.directory })
     .then(() => complete(copy), () => false);
