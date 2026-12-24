@@ -1,6 +1,6 @@
 // Simulates a table where every phone hears everyone, and measures how much speech
 // migration 020 and the function's looking back credit to the right person.
-// Disposable database with migrations up to 020 only. Needs Node 22.18 or later and
+// Disposable database with migrations up to 021 only. Needs Node 22.18 or later and
 // the "pg" package. ONLY=music runs the cases with that word in their name:
 //   DB=postgres://postgres@127.0.0.1/test node supabase/tests/speech-match.mjs
 import assert from 'node:assert/strict';
@@ -78,7 +78,7 @@ function table({ seed, people, extra = 0, reach = [0.25, 0.6], echo = 1.6, minut
 async function play(room) {
   const ids = Array.from({ length: room.people }, () => randomUUID()).sort(), session = randomUUID(), passes = [];
   for (const u of ids) { await q('insert into auth.users(id) values($1)', [u]); await q("insert into profiles(id,handle) values($1,'SIM')", [u]); }
-  await q("insert into game_sessions(id,dm_id,name) values($1,$2,'SIM')", [session, ids[0]]);
+  await q("insert into game_sessions(id,dm_id,name) values($1,$2,'SIM')", [session, ids[0]]); await q('insert into recording_dms values($1)', [ids[0]]);
   for (const u of ids.slice(1)) await q('insert into session_members(session_id,player_id) values($1,$2)', [session, u]);
   const c = await pool.connect(), as = async (u, sql, args) => { await c.query("select set_config('request.jwt.claim.sub',$1,false)", [u]); return (await c.query(sql, args)).rows[0]; };
   for (const [i, { sound, pitch }] of room.known.entries()) await q('insert into kept_voices values($1,$2,$3)', [ids[i], sound, pitch]);
