@@ -131,7 +131,17 @@ jobs:
       - name: Install the Mage DM icon
         run: bash ../tools/scripts/launcher-icon.sh
       - name: Test Android updates and the recorder
-        run: cd android && ./gradlew :app:testDebugUnitTest --tests '*AppUpdatesTest' --tests '*RecorderTest' --no-daemon
+        # Maven Central refuses GitHub's shared addresses at busy times (429). Only that is tried again.
+        shell: bash
+        run: |
+          cd android
+          for pause in 60 180 0; do
+            if ./gradlew :app:testDebugUnitTest --tests '*AppUpdatesTest' --tests '*RecorderTest' --no-daemon 2>&1 | tee "$RUNNER_TEMP/tests.log"; then exit 0; fi
+            grep -qE 'Received status code 429|Failed to fetch maven artifact' "$RUNNER_TEMP/tests.log" || exit 1
+            echo "::warning::Maven Central refused a download."
+            sleep "$pause"
+          done
+          exit 1
       - name: Build the APK with the permanent signing key
         env:
           SIGNING_KEY: ${{ secrets.MAGE_SIGNING_KEY }}
