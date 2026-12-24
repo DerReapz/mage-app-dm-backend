@@ -20,10 +20,13 @@ export function chapterHeadings(pages) {
 
 const two = (n) => String(n).padStart(2, '0');
 
+// Without what Android or Windows do not allow in a file name.
+export const safeName = (name) => String(name || '').replace(/[^\p{L}\p{N} _'’-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).trim();
+export const stamp = (at) => `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}${two(at.getMinutes())}`;
+
 export function chronicleFilename(name, now = new Date(), kind = 'Chronicle', type = 'docx') {
-  const safe = String(name || '').replace(/[^\p{L}\p{N} _'-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
-  const date = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
-  return `${safe ? `${safe} - ` : ''}${kind} ${date} ${two(now.getHours())}${two(now.getMinutes())}.${type}`;
+  const safe = safeName(name);
+  return `${safe ? `${safe} - ` : ''}${kind} ${stamp(now)}.${type}`;
 }
 
 // Drops only what XML cannot hold: control characters and broken surrogates.
@@ -101,39 +104,72 @@ function toBase64(bytes) {
 
 // Returns a message for the user.
 export async function exportChronicle(name, pages) {
-  return saveFile(chronicleFilename(name), buildChronicleDocx(name, pages), 'chronicle');
+  return saveFile(chronicleFilename(name), [buildChronicleDocx(name, pages)], 'chronicle');
 }
 
 export async function exportTranscript(name, heading, groups) {
-  return saveFile(chronicleFilename(name, new Date(), 'Transcript'), buildTranscriptDocx(name, heading, groups), 'transcript');
+  return saveFile(chronicleFilename(name, new Date(), 'Transcript'), [buildTranscriptDocx(name, heading, groups)], 'transcript');
 }
 
 // Puts a file where the user can find it. A browser download does nothing in the
-// Android app. Returns a message for the user.
-export async function saveFile(file, bytes, noun, type = DOCX) {
+// Android app. `parts` are the file's bytes in order. Returns a message for the user.
+export async function saveFile(file, parts, noun, type = DOCX) {
   const { Capacitor } = await import('@capacitor/core');
-  if (!Capacitor.isNativePlatform()) {
-    const url = URL.createObjectURL(new Blob([bytes], { type }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: file });
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-    return `Exported ${file}`;
+  if (Capacitor.isNativePlatform()) {
+    const [{ Filesystem, Directory }, { Share }] = await Promise.all([import('@capacitor/filesystem'), import('@capacitor/share')]);
+    return saveOnPhone({ Filesystem, Directory, Share }, file, parts, noun);
   }
-  // Android: keep a copy in Documents, then offer to send it elsewhere.
-  const { Filesystem, Directory } = await import('@capacitor/filesystem');
-  const { Share } = await import('@capacitor/share');
-  const data = toBase64(bytes);
-  let kept = true;
-  try { await Filesystem.writeFile({ path: file, data, directory: Directory.Documents }); }
-  catch { kept = false; }
+  const all = [];
+  for await (const part of parts) all.push(part);
+  const url = URL.createObjectURL(new Blob(all, { type }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: file });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return `Exported ${file}`;
+}
+
+// Android gets the file in pieces, because a large one in one go would use up the
+// phone's memory. It only reaches Documents once it is complete.
+const PIECE = 0x100000, DAY = 86400000;
+export async function saveOnPhone({ Filesystem, Directory, Share }, file, parts, noun) {
+  // Each file gets a folder of its own, named by the time. Another one may still be
+  // in the making, or in use by a mail app, so only those older than a day are cleared.
+  const cache = { directory: Directory.Cache }, folder = `exports/${Date.now()}`, made = { ...cache, path: `${folder}/${file}` };
+  const { files } = await Filesystem.readdir({ ...cache, path: 'exports' }).catch(() => ({ files: [] }));
+  for (const { name } of files) {
+    if (!(Date.now() - name < DAY)) await Filesystem.rmdir({ ...cache, path: `exports/${name}`, recursive: true }).catch(() => {});
+  }
+  const full = (cause) => { throw new Error(`The ${noun} was not saved. Is there enough space on this phone?`, { cause }); };
+  let uri = '', size = 0;
+  // When space runs out, Android may clear the cache between two pieces, and a copy
+  // just ends early. The plugin reports neither, only the size shows it.
+  const complete = (at) => Filesystem.stat(at).then((found) => found.size === size, () => false);
   try {
-    const { uri } = await Filesystem.writeFile({ path: `exports/${file}`, data, directory: Directory.Cache, recursive: true });
+    for await (const part of parts) {
+      for (let i = 0; i < part.length; i += PIECE) {
+        const piece = { ...made, data: toBase64(part.subarray(i, i + PIECE)) };
+        if (uri) await Filesystem.appendFile(piece).catch(full);
+        else ({ uri } = await Filesystem.writeFile({ ...piece, recursive: true }).catch(full));
+      }
+      size += part.length;
+    }
+    if (!await complete(made)) full();
+  } catch (e) {
+    // An unfinished file would keep a full phone full.
+    await Filesystem.rmdir({ ...cache, path: folder, recursive: true }).catch(() => {});
+    throw e;
+  }
+  const copy = { path: file, directory: Directory.Documents };
+  const kept = await Filesystem.copy({ from: made.path, directory: made.directory, to: copy.path, toDirectory: copy.directory })
+    .then(() => complete(copy), () => false);
+  if (!kept) await Filesystem.deleteFile(copy).catch(() => {});
+  try {
     await Share.share({ title: file, files: [uri], dialogTitle: `Save or share the ${noun}` });
   } catch (e) {
     // Closing the share menu also lands here.
-    if (!kept) throw new Error(`The ${noun} was not saved. Export again and choose where to keep it.`, { cause: e });
+    if (!kept) throw new Error(`The ${noun} was not saved. Try again and choose where to keep it.`, { cause: e });
   }
   return kept ? `Saved to Documents: ${file}` : `${noun[0].toUpperCase()}${noun.slice(1)} shared`;
 }
