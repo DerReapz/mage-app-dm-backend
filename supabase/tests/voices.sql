@@ -21,7 +21,7 @@ end $$;
 \set s '00000000-0000-4000-8000-0000000000aa'
 insert into auth.users(id) values(:'dm'),(:'ada'),(:'bo');
 insert into profiles(id,handle) values(:'dm','Dee'),(:'ada','Alex'),(:'bo','Bo');
-insert into game_sessions(id,dm_id,name) values(:'s',:'dm','QA');
+insert into game_sessions(id,dm_id,name) values(:'s',:'dm','QA'); insert into recording_dms values(:'dm');
 insert into session_members(session_id,player_id) values(:'s',:'ada'),(:'s',:'bo');
 insert into story_pages(session_id,title,content) values(:'s','One','They met Porthos Fitz-Empress in Doissetep. Later Porthos Fitz-Empress fell. The Nephandi came to Horizon, then to Horizon again.');
 
@@ -89,7 +89,7 @@ select pg_temp.fails('select my_voice()','permission denied%'); select pg_temp.f
 select pg_temp.fails(format('select speech_heard(%L)',pg_temp.got('t')),'permission denied%');
 reset role;
 select pg_temp.is('who may call what: '||who,(select string_agg(proname,' ' order by proname) from pg_proc where pronamespace='public'::regnamespace
-    and has_function_privilege(who,oid,'execute') and (prosrc~'transcript|kept_voices' or proname~'transcript|speech|line|voice|names')),calls)
+    and has_function_privilege(who,oid,'execute') and (prosrc~'transcript|kept_voices|recording' or proname~'transcript|speech|line|voice|names')),calls)
   from (values ('anon','speech_accept speech_save speech_tick'),('service_role','speech_heard speech_learned'),
     ('authenticated','assign_line can_read_transcript delete_line delete_transcript edit_line end_transcript forget_voice join_transcript my_transcripts my_voice rename_transcript speech_accept speech_save speech_tick start_transcript transcript_speakers')) x(who,calls);
 set local role anon;

@@ -1,7 +1,7 @@
 // Six phones report, send, rejoin and leave at the same moment, while people read
 // their lines, the DM corrects names and the function looks back: no deadlocks, every
 // stretch of speech becomes exactly one line, and the DM's word is final.
-// Disposable database with migrations up to 020 only. Needs the "pg" package:
+// Disposable database with migrations up to 021 only. Needs the "pg" package:
 //   DB=postgres://postgres@127.0.0.1/test node supabase/tests/transcripts-race.mjs
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -17,6 +17,7 @@ const ids = Array.from({ length: 6 }, () => randomUUID()).sort(), session = rand
 try {
   for (const u of ids) { await q('insert into auth.users(id) values($1)', [u]); await q("insert into profiles(id,handle) values($1,'QA')", [u]); }
   await q("insert into game_sessions(id,dm_id,name) values($1,$2,'QA')", [session, ids[0]]);
+  await q('insert into recording_dms values($1)', [ids[0]]);
   for (const u of ids.slice(1)) await q('insert into session_members(session_id,player_id) values($1,$2)', [session, u]);
   const started = await Promise.all([1, 2, 3].map(() => as(ids[0], 'select start_transcript($1) id', [session])));
   assert.equal(new Set(started.map((r) => r.id)).size, 1, 'one recording');

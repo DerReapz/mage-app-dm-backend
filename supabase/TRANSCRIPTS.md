@@ -1,6 +1,6 @@
 # Automatic transcripts
 
-Needs migrations 019 and 020, the server function `transcribe` and version 2.4.1 of both apps. The migrations only add to the database, so apps from 2.3.6 on keep working alongside them and after a rollback. Without 020 everything works as in 2.4.0: lines take longer, more of them get the wrong name, and everyone reads their three lines in every recording. Without 019 the Transcripts screen says so, and everything else works.
+Needs migrations 019 to 021, the server function `transcribe` and version 2.4.1 of both apps. The migrations only add to the database, so apps from 2.3.6 on keep working alongside them and after a rollback. Without 021 anyone who makes an account can record on your OpenAI credit. Without 020 everything works as in 2.4.0: lines take longer, more of them get the wrong name, and everyone reads their three lines in every recording. Without 019 the Transcripts screen says so, and everything else works.
 
 Everyone at the table joins on their own phone. Mage writes down who said what, with the DM as "Storyteller". Recording needs the Android app. A browser can read transcripts.
 
@@ -10,11 +10,12 @@ You need an OpenAI API account, which is separate from ChatGPT. Speech costs $0.
 
 Do every Supabase step in the project the apps use. Its ID is `ivyhhqtonrakxuttmhed`, the first part of `VITE_SUPABASE_URL` in `.github/workflows/build-apk.yml`. The Supabase links below open that project.
 
-1. **Database.** In the [SQL Editor](https://supabase.com/dashboard/project/ivyhhqtonrakxuttmhed/sql/new), run `migrations/019_transcripts.sql`, then `migrations/020_faster_transcripts.sql`. This read-only query then shows `true` twice:
+1. **Database.** In the [SQL Editor](https://supabase.com/dashboard/project/ivyhhqtonrakxuttmhed/sql/new), run `migrations/019_transcripts.sql`, `migrations/020_faster_transcripts.sql` and `migrations/021_recording_access.sql`, one after the other. This read-only query then shows `true` three times:
 
    ```sql
    select to_regprocedure('public.my_transcripts()') is not null as has_019,
-     to_regprocedure('public.my_voice()') is not null as has_020;
+     to_regprocedure('public.my_voice()') is not null as has_020,
+     to_regprocedure('public.allow_recording(text,boolean)') is not null as has_021;
    ```
 
 2. **OpenAI.** Buy credit on the [billing page](https://platform.openai.com/account/billing) (the minimum is $5), set a hard monthly limit on the [limits page](https://platform.openai.com/settings/organization/limits), and create a key on the [API keys page](https://platform.openai.com/settings/organization/api-keys).
@@ -32,13 +33,29 @@ Do every Supabase step in the project the apps use. Its ID is `ivyhhqtonrakxuttm
    | an error with 401, or about authorization | JWT verification is still on (step 5). |
    | an error with 404, or "not found" | The function has another name or is in another project (step 4). If it is in another project, the database update and the secret probably are too. |
 
+7. **Approve the DMs**, yourself included, as described in the next section.
+
 A wrong key or empty balance shows in the apps during a recording. Speech waits on the phones until it is fixed.
+
+### Who may record
+
+Anyone can make a Mage account, and every recording uses your OpenAI credit. So a DM can only start one once you have approved them. Players need no approval. In the [SQL Editor](https://supabase.com/dashboard/project/ivyhhqtonrakxuttmhed/sql/new), run one of these lines, with the email of the DM's Mage account:
+
+```sql
+select * from allow_recording('name@example.com');         -- may record
+select * from allow_recording('name@example.com', false);  -- may no longer record
+select * from allow_recording();                           -- shows who may record
+```
+
+Each line shows everyone who is approved afterwards. No rows means nobody is. Whoever had recorded before you ran 021 is approved from the start.
+
+Other DMs who tap **Start recording** read that recording isn't switched on for their account yet, and that they should ask you. If you remove a DM during a recording, it goes on until it ends.
 
 ### Coming from 2.4.0
 
 Do both steps, in any order, before or after updating the apps:
 
-1. In the [SQL Editor](https://supabase.com/dashboard/project/ivyhhqtonrakxuttmhed/sql/new), run `migrations/020_faster_transcripts.sql`.
+1. In the [SQL Editor](https://supabase.com/dashboard/project/ivyhhqtonrakxuttmhed/sql/new), run `migrations/020_faster_transcripts.sql`, then `migrations/021_recording_access.sql`.
 2. In [Edge Functions](https://supabase.com/dashboard/project/ivyhhqtonrakxuttmhed/functions), open `transcribe` and its code, replace all of it with [`functions/transcribe/index.ts`](functions/transcribe/index.ts), and choose **Deploy updates**. Then repeat step 6. If you see 401, JWT verification came back on (step 5).
 
 Everyone reads their three lines once more in the next recording, because 2.4.0 did not keep voices. Phones with 2.4.0 and 2.4.1 can record together.

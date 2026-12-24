@@ -1,4 +1,5 @@
--- Rules of migration 019, which 020 keeps. Disposable, empty database only. Rolls everything back.
+-- Rules of migrations 019, which 020 keeps, and 021. Disposable, empty database only.
+-- Rolls everything back.
 \set ON_ERROR_STOP on
 begin;
 do $$ begin if exists(select from public.profiles) then raise exception 'Requires an empty database'; end if; end $$;
@@ -14,17 +15,46 @@ end $$;
 \set ada '00000000-0000-4000-8000-00000000000b'
 \set eve '00000000-0000-4000-8000-00000000000e'
 \set s '00000000-0000-4000-8000-0000000000aa'
-insert into auth.users(id) values(:'dm'),(:'ada'),(:'eve');
+insert into auth.users(id,email) values(:'dm','dee@example.com'),(:'ada','ada@example.com'),(:'eve','eve@example.com');
 insert into profiles(id,handle) values(:'dm','Dee'),(:'ada','Alex'),(:'eve','Eve');
 insert into game_sessions(id,dm_id,name) values(:'s',:'dm','QA');
 insert into session_members(session_id,player_id) values(:'s',:'ada');
 insert into characters(session_id,player_id,name,sheet) values(:'s',:'ada','Mara Voss','{}');
+
+-- Every recording uses the owner's credit, so only DMs the owner has approved may start
+-- one. The owner goes by the email of the account, and always gets the whole list back.
+insert into game_sessions(dm_id,name) values(:'eve','Hers');
+select pg_temp.fails('select * from allow_recording(''nobody@example.com'')','No Mage account uses nobody@example.com%');
+do $$ begin
+  assert (select count(*)=0 from allow_recording()),'nobody at first';
+  assert (select array_agg(email)=array['eve@example.com'] from allow_recording(' Eve@Example.com ')),'approved, however the email is written';
+  assert (select array_agg(email)=array['eve@example.com'] from allow_recording('eve@example.com')),'approved twice is approved once';
+end $$;
+-- That approves nobody else, and the apps can neither see the list nor change it.
+set local role authenticated; select pg_temp.me(:'dm');
+select pg_temp.fails(format('select start_transcript(%L)',:'s'),'Recording isn''t switched on%');
+select pg_temp.fails('select * from recording_dms','permission denied%');
+select pg_temp.fails(format('insert into recording_dms values(%L)',:'dm'),'permission denied%');
+select pg_temp.fails('select * from allow_recording(''dee@example.com'')','permission denied%');
+reset role; set local role anon;
+select pg_temp.fails('select * from recording_dms','permission denied%'); select pg_temp.fails('select * from allow_recording()','permission denied%');
+reset role;
+insert into auth.users(id,email) values(gen_random_uuid(),'zoe@example.com');
+do $$ begin
+  assert (select array_agg(email||' '||name)=array['dee@example.com Dee','eve@example.com Eve'] from allow_recording('dee@example.com')),'one more';
+  assert (select array_agg(email)=array['dee@example.com','eve@example.com','zoe@example.com'] from allow_recording('zoe@example.com')),'even before signing in for the first time';
+  delete from auth.users where email='zoe@example.com';
+  assert (select array_agg(email)=array['dee@example.com','eve@example.com'] from allow_recording()),'gone with the account';
+end $$;
 
 set local role authenticated;
 -- Only the DM starts, and a second start returns the same recording.
 select pg_temp.me(:'ada'); select pg_temp.fails(format('select start_transcript(%L)',:'s'),'Only the chronicle DM%');
 select pg_temp.me(:'dm'); insert into v select 't',start_transcript(:'s');
 select 1/(start_transcript(:'s')::text=(select x from v where k='t'))::int;
+-- A DM who is no longer approved finishes the recording that is running.
+reset role; do $$ begin assert (select array_agg(email)=array['eve@example.com'] from allow_recording('dee@example.com',false)),'only the DM is removed'; end $$;
+set local role authenticated; select 1/(start_transcript(:'s')::text=(select x from v where k='t'))::int;
 insert into v select 'dm',join_transcript((select x from v where k='t')::uuid);
 select pg_temp.me(:'ada'); insert into v select 'ada',join_transcript((select x from v where k='t')::uuid);
 select 1/(jsonb_array_length(my_transcripts())=1 and my_transcripts()#>>'{0,dm}'='false' and jsonb_array_length(my_transcripts()#>'{0,people}')=2)::int;
@@ -146,6 +176,7 @@ reset role; do $$ begin assert not exists(select from transcript_voices),'voices
 set local role anon;
 select pg_temp.fails(format('select speech_tick(%L,''on'',1,-60,''[]'')',(select x from v where k='dm')),'%no longer valid');
 reset role; set local role authenticated; select delete_transcript((select x from v where k='t')::uuid);
+select pg_temp.fails(format('select start_transcript(%L)',:'s'),'Recording isn''t switched on%'); -- and starts no other
 reset role; do $$ begin assert not exists(select from transcript_lines) and not exists(select from transcript_spans),'all gone'; end $$;
 rollback;
 \echo Transcript rules passed
