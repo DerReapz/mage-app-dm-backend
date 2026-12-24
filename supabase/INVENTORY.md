@@ -1,6 +1,6 @@
 # Character inventory offers
 
-Apply migrations 012, 013 and 014 in order. If you have already applied 012 and 013, run only `migrations/014_second_edition_inventory.sql` in the Supabase SQL Editor. Migration 014 enables Second Edition trading. Leave the vault RLS policies enabled. No service key is needed in the player app.
+Apply migrations 012, 013 and 014 in order. If you have already applied 012 and 013, run only `migrations/014_second_edition_inventory.sql` in the Supabase SQL Editor. Migration 014 enables Second Edition trading, and 023 adds Mummy: The Resurrection (after 018). Leave the vault RLS policies enabled. No service key is needed in the player app.
 
 Both players sign in, join the same campaign, link their character and finish vault and campaign sync. Both Second Edition and the unconfirmed profile (schema 1) can send and receive Gear and Equipment, including between profiles. A legacy link without a source character ID needs to be republished from the new player app.
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeCharacter, narrativeFields, sessionCharacters } from './characterEdition.js';
+import { canReward, describeCharacter, narrativeFields, rewardEditions, sessionCharacters } from './characterEdition.js';
 
 const row = { name: 'Test', sheet: { identity: { name: 'Ada' }, arete: [true] } };
 test('legacy sheets use the unconfirmed profile, never a named publication edition', () => {
@@ -79,4 +79,18 @@ test('Mummy sheets show with their own tracks and refuse damaged ones',()=>{
     assert.equal(describeCharacter(row).supported,false,String(edit));
   }
   assert.equal(describeCharacter({edition_id:'constructor',sheet:{}}).supported,false);
+});
+
+test('rewards go to the editions the database allows, and only 2nd Edition before update 023',async()=>{
+  const answer=result=>rewardEditions({rpc:async()=>result});
+  const old=await answer({error:{code:'PGRST202'}}), now=await answer({data:['mage-ascension-2e','mummy-the-resurrection']});
+  assert.equal(await answer({error:{message:'offline'}}),null);
+  const row={edition_id:'mummy-the-resurrection',schema_version:1,source_char_id:'one',sheet:{
+    identity:{name:'Ada',amenti:'Sefekhi'},balance:1,willpower:5,sekhem:1,attributes:{},abilities:{},hekau:{},
+    health:Array(12).fill(0),willBoxes:Array(10).fill(0),sekhemBoxes:Array(10).fill(0)}};
+  assert.equal(canReward(row,old),false);
+  assert.equal(canReward(row,now),true);
+  assert.equal(canReward({...row,source_char_id:null},now),false);
+  assert.equal(canReward({...row,sheet:{}},now),false);
+  assert.equal(canReward({...row,edition_id:'mage-ascension-m20'},now),false);
 });

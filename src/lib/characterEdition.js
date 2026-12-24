@@ -56,6 +56,17 @@ const editions = {
   [currentProfile]: ['Mage · edition unconfirmed', compatible],
 };
 
+// Which editions the database lets a DM reward. Before update 023 it cannot say, and only
+// 2nd Edition works. A failed check answers null, so that it can be made again.
+export async function rewardEditions(client) {
+  const { data, error } = await client.rpc('reward_editions');
+  if (!error) return data;
+  return error.code === 'PGRST202' ? ['mage-ascension-2e'] : null;
+}
+
+export const canReward = (row, allowed) => allowed.includes(row.edition_id) && row.schema_version === 1 &&
+  !!row.source_char_id && describeCharacter(row).supported;
+
 export function describeCharacter(row) {
   const id = typeof row.edition_id === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(row.edition_id)
     ? row.edition_id : currentProfile;
