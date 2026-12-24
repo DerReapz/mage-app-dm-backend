@@ -116,7 +116,8 @@ create policy sessions_member_read on public.game_sessions
 --   DM of the session can manage membership.
 --   A player can read only their own row (the DM still sees every row
 --    in their session via members_dm_all).
---   A player can insert themselves (join) and delete themselves (leave).
+--   A player joins with the invite code (join_session_by_code) and can delete
+--    themselves (leave).
 create policy members_dm_all on public.session_members
   for all to authenticated
   using      (public.is_session_dm(session_id))
@@ -124,9 +125,6 @@ create policy members_dm_all on public.session_members
 
 create policy members_self_read on public.session_members
   for select to authenticated using (player_id = auth.uid());
-
-create policy members_self_join on public.session_members
-  for insert to authenticated with check (player_id = auth.uid());
 
 create policy members_self_leave on public.session_members
   for delete to authenticated using (player_id = auth.uid());
@@ -469,14 +467,22 @@ alter publication supabase_realtime add table public.battlemap_tokens;
 -- Public bucket for battlemap background images.
 insert into storage.buckets (id, name, public) values ('battlemaps', 'battlemaps', true)
   on conflict (id) do nothing;
-create policy "battlemaps insert" on storage.objects
-  for insert to authenticated with check (bucket_id = 'battlemaps');
-create policy "battlemaps update" on storage.objects
-  for update to authenticated using (bucket_id = 'battlemaps');
-create policy "battlemaps delete" on storage.objects
-  for delete to authenticated using (bucket_id = 'battlemaps');
-create policy "battlemaps read" on storage.objects
-  for select to public using (bucket_id = 'battlemaps');
+-- Only the people in a chronicle can list, add or delete its pictures, and only the DM
+-- those of the library (see migrations/023_wait_for_everyone.sql).
+create or replace function public.may_use_map_picture(p_name text,p_delete boolean default false) returns boolean
+language sql stable security definer set search_path='' as $$
+  select exists(select from public.game_sessions g where g.id::text=split_part(p_name,'/',1) and (g.dm_id=auth.uid()
+    or (public.is_session_member(g.id) and split_part(p_name,'/',2)<>'library'
+      and not (p_delete and exists(select from public.battlemaps where session_id=g.id and background_locked)))))
+$$;
+revoke all on function public.may_use_map_picture(text,boolean) from public,anon;
+grant execute on function public.may_use_map_picture(text,boolean) to authenticated;
+create policy "battlemaps insert" on storage.objects for insert to authenticated
+  with check (bucket_id='battlemaps' and public.may_use_map_picture(name));
+create policy "battlemaps delete" on storage.objects for delete to authenticated
+  using (bucket_id='battlemaps' and public.may_use_map_picture(name,true));
+create policy "battlemaps read" on storage.objects for select to authenticated
+  using (bucket_id='battlemaps' and public.may_use_map_picture(name));
 
 -- Battlemap image library: per-session, DM-only persistent collection of
 -- map images the DM can toggle between as the active background.

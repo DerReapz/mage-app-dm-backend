@@ -182,23 +182,6 @@ insert into storage.buckets (id, name, public)
 values ('battlemaps', 'battlemaps', true)
 on conflict (id) do nothing;
 
--- Anyone authenticated can upload / overwrite images to the bucket
--- (write is gated by app logic + bucket name; the URL itself is public so
--- any campaign member can see the image via <img src>).
-drop policy if exists "battlemaps insert" on storage.objects;
-drop policy if exists "battlemaps update" on storage.objects;
-drop policy if exists "battlemaps delete" on storage.objects;
-drop policy if exists "battlemaps read"   on storage.objects;
-
-create policy "battlemaps insert" on storage.objects
-  for insert to authenticated with check (bucket_id = 'battlemaps');
-
-create policy "battlemaps update" on storage.objects
-  for update to authenticated using (bucket_id = 'battlemaps');
-
-create policy "battlemaps delete" on storage.objects
-  for delete to authenticated using (bucket_id = 'battlemaps');
-
--- Public read so the URL works in <img src> without auth headers.
-create policy "battlemaps read" on storage.objects
-  for select to public using (bucket_id = 'battlemaps');
+-- The pictures load by their public links. Who may add, list and delete them is in
+-- 023_wait_for_everyone.sql, which replaces the rules that were here. They let every
+-- account change the pictures of all chronicles.
