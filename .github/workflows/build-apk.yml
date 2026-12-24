@@ -63,7 +63,7 @@ jobs:
       # The full and test apps are separate apps, so both fit on one phone.
       DM_ID: ${{ github.ref_name == 'main' && 'com.magesheet.dm' || 'com.magesheet.dmdashboard.staging' }}
       DM_NAME: ${{ github.ref_name == 'main' && 'Mage DM' || 'Mage DM Staging' }}
-      FILE: ${{ github.ref_name == 'main' && 'Mage-DM' || 'Mage-DM-test' }}
+      FILE: ${{ github.ref_name == 'main' && 'Mage-DM-Main' || 'Mage-DM-test' }}
       CHANNEL: mage-dm-${{ github.ref_name == 'main' && 'public' || 'staging' }}-apk
     steps:
       - name: Require the permanent signing key
@@ -198,7 +198,7 @@ jobs:
           cat feed/apk.json feed/releases.json
       - uses: actions/upload-artifact@v4
         with:
-          name: mage-dm-${{ github.ref_name == 'main' && 'public' || 'staging' }}-debug
+          name: mage-dm-${{ github.ref_name == 'main' && 'main' || 'staging' }}-debug
           path: feed/
           retention-days: 30
       - name: Prepare the commit
