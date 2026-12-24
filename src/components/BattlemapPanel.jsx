@@ -9,19 +9,21 @@ const THICKNESSES = [2, 4, 8, 14];
 
 // Get-or-create the single battlemap row for this session.
 async function ensureBattlemap(sessionId) {
-  const { data: existing, error: e1 } = await supabase
-    .from('battlemaps')
-    .select('id, name, background_url, background_locked, width, height, updated_at')
-    .eq('session_id', sessionId)
-    .maybeSingle();
-  if (e1) throw e1;
+  const columns = 'id, name, background_url, background_locked, width, height, updated_at';
+  const read = async () => {
+    const { data, error } = await supabase.from('battlemaps').select(columns).eq('session_id', sessionId).maybeSingle();
+    if (error) throw error;
+    return data;
+  };
+  const existing = await read();
   if (existing) return existing;
   const { data: { user } } = await supabase.auth.getUser();
   const { data, error } = await supabase
     .from('battlemaps')
     .insert({ session_id: sessionId, name: 'Battlemap', created_by: user?.id, updated_by: user?.id })
-    .select('id, name, background_url, background_locked, width, height, updated_at')
+    .select(columns)
     .single();
+  if (error?.code === '23505') return read(); // another phone was faster
   if (error) throw error;
   return data;
 }
@@ -445,6 +447,7 @@ export default function BattlemapPanel({ sessionId }) {
       const url = map.background_url;
       const match = url.match(/\/battlemaps\/(.+?)(\?|$)/);
       const path = match ? decodeURIComponent(match[1]) : null;
+      const inLibrary = path?.includes('/library/'); // The DM may want it again.
       const { data: { user } } = await supabase.auth.getUser();
       const { data, error } = await supabase
         .from('battlemaps')
@@ -454,7 +457,7 @@ export default function BattlemapPanel({ sessionId }) {
         .single();
       if (error) throw error;
       setMap(data);
-      if (path) {
+      if (path && !inLibrary) {
         // Best-effort cleanup of the object. RLS may reject for non-owners;
         // not surfacing the error since the visible state is what matters.
         await supabase.storage.from('battlemaps').remove([path]).catch(() => {});

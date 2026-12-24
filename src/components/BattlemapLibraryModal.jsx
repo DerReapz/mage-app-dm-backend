@@ -90,13 +90,13 @@ export default function BattlemapLibraryModal({ sessionId, currentUrl, onClose, 
     if (!row) return;
     setBusyId(row.id);
     try {
-      // Best-effort: drop the storage object too. Failure to remove the file
-      // is non-fatal; the library row is what matters.
+      // Best-effort: drop the storage object too, unless the map is still on the
+      // table. Failure to remove the file is non-fatal; the library row is what matters.
       const match = row.url.match(/\/battlemaps\/(.+?)(\?|$)/);
       const path = match ? decodeURIComponent(match[1]) : null;
       const { error } = await supabase.from('battlemap_library').delete().eq('id', row.id);
       if (error) throw error;
-      if (path) await supabase.storage.from('battlemaps').remove([path]).catch(() => {});
+      if (path && row.url !== currentUrl) await supabase.storage.from('battlemaps').remove([path]).catch(() => {});
       onMsg?.('Removed from library');
       load();
     } catch (e) { onMsg?.(`Delete failed: ${e.message}`); }
@@ -253,14 +253,15 @@ export default function BattlemapLibraryModal({ sessionId, currentUrl, onClose, 
           }}>
             <div style={{ fontFamily: 'EB Garamond,serif', fontSize: 15, color: G.text, lineHeight: 1.5 }}>
               Permanently delete <strong style={{ color: G.gold }}>{confirmDel.name}</strong> from the library?
-              {currentUrl && confirmDel.url === currentUrl && (
+              {currentUrl && confirmDel.url === currentUrl ? (
                 <div style={{ fontSize: 12, color: G.red, marginTop: 8 }}>
                   This is the active background. Deleting it from the library will <em>not</em> remove it from the map until you upload or pick another.
                 </div>
+              ) : (
+                <div style={{ fontSize: 12, color: G.muted, marginTop: 8 }}>
+                  The image file is also removed from storage. This cannot be undone.
+                </div>
               )}
-              <div style={{ fontSize: 12, color: G.muted, marginTop: 8 }}>
-                The image file is also removed from storage. This cannot be undone.
-              </div>
             </div>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 18 }}>
               <button data-back onClick={() => setConfirmDel(null)} style={{
