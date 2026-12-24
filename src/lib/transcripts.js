@@ -1,16 +1,19 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { supabase } from './supabase.js';
 import { watchLoot } from './loot.js';
-import { recordingView } from './recordingView.js';
+import { inRecording, recordingView } from './recordingView.js';
 
 // Recordings under way, and this phone's part in them. The Android side listens
-// and sends speech by itself. The database decides who spoke. See migrations 019 and 020.
+// and sends speech by itself. The database waits until everyone has accepted, and
+// decides who spoke. See migrations 019, 020 and 023.
 // Keep this file identical in the player and DM apps.
 const Recorder = registerPlugin('Recorder');
 export const canRecord = () => Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('Recorder');
 
 const OFF = { state: 'off' };
-let state = { uid: null, list: [], phone: OFF, error: '', missing: false, teaching: false, later: [] };
+// `later`: recordings whose question or notice was closed. `asking`: the one whose
+// question was opened again. `who`: the DM looks at who has answered.
+let state = { uid: null, list: [], phone: OFF, error: '', missing: false, teaching: false, later: [], asking: '', who: false };
 const listeners = new Set();
 let feed = null;
 
@@ -20,7 +23,8 @@ export function subscribeRecording(tell) { listeners.add(tell); return () => lis
 
 export const transcriptsMissing = (error) => ['42P01', 'PGRST202', 'PGRST205'].includes(error?.code);
 export function transcriptError(error) {
-  if (transcriptsMissing(error)) return 'Transcripts need database update 019.';
+  if (transcriptsMissing(error)) return /ask_to_record|answer_recording|mark_absent/.test(error.message)
+    ? 'Recording needs database update 023.' : 'Transcripts need database update 019.';
   if (error?.code || error?.message === 'microphone') return error.message;
   return error?.message && !/fetch|network/i.test(error.message) ? error.message : 'No connection. Check it and try again.';
 }
@@ -35,10 +39,26 @@ async function phoneStatus() {
   if (canRecord()) set({ phone: await Recorder.status() });
 }
 
+// The recordings under way. An answer given while they were being read may be missing,
+// so then they are read again.
+let changes = 0;
+async function recordings() {
+  for (;;) {
+    const before = changes, list = await rpc('my_transcripts');
+    if (before === changes) return list;
+  }
+}
+
+// Shows what someone just did, before the next reading does.
+function amend(id, how) {
+  changes++;
+  set({ list: state.list.map((t) => (t.id === id ? { ...t, ...how(t) } : t)) });
+}
+
 async function load() {
   await phoneStatus().catch(() => {});
   try {
-    set({ list: await rpc('my_transcripts'), error: '', missing: false });
+    set({ list: await recordings(), error: '', missing: false });
   } catch (e) {
     set({ error: transcriptError(e), missing: transcriptsMissing(e) });
     return state.missing ? 120000 : 10000;
@@ -49,7 +69,7 @@ async function load() {
 // Call with the signed-in account's id, or null.
 export function startRecordingFeed(uid) {
   if (!uid) return () => {};
-  set({ uid, list: [], error: '', later: [] });
+  set({ uid, list: [], error: '', later: [], asking: '', who: false });
   feed = watchLoot(supabase, 'transcripts', { table: 'transcripts' }, load);
   const native = canRecord() && Recorder.addListener('change', (phone) => { set({ phone }); feed?.refresh(); });
   return () => {
@@ -74,22 +94,46 @@ export async function joinRecording(id) {
     : 'Recording needs the microphone. Join again to allow it.');
   const pass = await rpc('join_transcript', { p_transcript: id });
   const phone = await Recorder.start({ url: supabase.supabaseUrl, key: supabase.supabaseKey, pass, transcript: id });
+  changes++;
+  const list = await recordings().catch(() => state.list);
   // Whoever has read their lines before need not read them again.
-  const list = await rpc('my_transcripts').catch(() => state.list);
   const known = list.find((t) => t.id === id)?.people.find((p) => p.id === state.uid)?.ready;
   set({ phone, list, teaching: !known, later: state.later.filter((x) => x !== id) });
   refreshRecording();
 }
 
+// Whether Mage may record this account: yes, no, or away when they are not at the table.
+export async function answerRecording(id, answer) {
+  if (answer === 'yes') set({ asking: id }); // the question stays while Android asks for the microphone
+  try { await rpc('answer_recording', { p_transcript: id, p_answer: answer }); } finally { refreshRecording(); }
+  amend(id, () => ({ answer }));
+  try {
+    if (answer !== 'yes') { if (inRecording(state.phone, id)) await stopPhone(true); }
+    else if (canRecord() && !inRecording(state.phone, id)) await joinRecording(id);
+  } finally { set({ asking: '', later: state.later.filter((x) => x !== id) }); }
+}
+
+// The DM says that a player who has not answered is not here, or takes that back.
+export async function markAbsent(id, player, absent) {
+  try { await rpc('mark_absent', { p_transcript: id, p_player: player, p_absent: absent }); } finally { refreshRecording(); }
+  amend(id, ({ asked }) => ({ asked: asked.map((p) => (p.id === player ? { ...p, answer: absent ? 'absent' : null } : p)) }));
+}
+
 export async function startRecording(sessionId) {
   // Whoever may not record hears so before Android asks for the microphone. The
   // database knows no mode 'ask', so for everyone else this fails without starting anything.
-  await rpc('start_transcript', { p_session: sessionId, p_mode: 'ask' }).catch((e) => { if (e.code !== '23514') throw e; });
+  await rpc('ask_to_record', { p_session: sessionId, p_mode: 'ask' }).catch((e) => { if (e.code !== '23514') throw e; });
   const { microphone } = await Recorder.allow();
   if (microphone !== 'granted') throw new Error('Recording needs the microphone. Allow it, then start again.');
-  const id = await rpc('start_transcript', { p_session: sessionId });
+  const id = await rpc('ask_to_record', { p_session: sessionId });
+  const started = (await recordings()).find((t) => t.id === id);
+  if (started && !('asks' in started)) {
+    await rpc('end_transcript', { p_transcript: id });
+    throw new Error('Run database update 023 again. An older update that ran after it undid a part of it.');
+  }
   askLater(id); // whoever starts it need not be asked as well
   await joinRecording(id);
+  set({ who: !!state.list.find((t) => t.id === id)?.waiting });
 }
 
 export async function endRecording(id) {
@@ -98,7 +142,7 @@ export async function endRecording(id) {
   refreshRecording();
 }
 
-export async function stopPhone() { if (canRecord()) set({ phone: await Recorder.stop({}), teaching: false }); }
+export async function stopPhone(discard = false) { if (canRecord()) set({ phone: await Recorder.stop({ discard }), teaching: false }); }
 export async function pausePhone(paused) { set({ phone: await Recorder.pause({ paused }) }); }
 export async function teachVoice(on) {
   if (on) await rpc('forget_voice', { p_transcript: state.phone.transcript });
@@ -110,7 +154,9 @@ export async function myVoice() {
   try { return await rpc('my_voice'); } catch (e) { if (transcriptsMissing(e)) return null; throw e; } // before update 020
 }
 export async function forgetVoice() { await rpc('forget_voice', { p_transcript: null }); refreshRecording(); }
-export const askLater = (id) => set({ later: [...state.later, id] });
+export const askLater = (id) => set({ asking: '', later: [...state.later, id] });
+export const askAgain = (id) => set({ asking: id }); // '' closes the question again
+export const showWho = (who) => set({ who });
 export const showTeaching = (teaching) => { set({ teaching }); if (teaching) refreshRecording(); };
 export const pollPhone = () => phoneStatus().catch(() => {});
 export const currentView = (s = state) => recordingView(s, canRecord());
