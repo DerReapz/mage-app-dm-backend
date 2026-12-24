@@ -65,14 +65,16 @@ export function createCabalEditor(store, sheet, notify, { pause = 600, retry = 5
   return {
     chart,
     state: () => ({ ready, error, pending: pending(), waiting: waiting.length > 0 }),
+    // Returns false while changes cannot be kept.
     change(fn) {
-      if (!ready) return;
+      if (!ready) return false;
       const before = chart(), patch = diffChart(before, fn(before));
-      if (isEmptyPatch(patch)) return;
+      if (isEmptyPatch(patch)) return true;
       unsent = joinPatches(unsent, patch);
       clearTimeout(sendTimer);
       sendTimer = setTimeout(send, pause);
       report();
+      return true;
     },
     // A newer copy of the player's sheet.
     receive(next) { shared = chartOf(next); void load(true); report(); },

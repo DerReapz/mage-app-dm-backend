@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
-import { connected, disconnectMember, freePosition, position } from './cabal.js';
-import ZoomFrame from './ZoomFrame.jsx';
+import { useMemo, useState } from 'react';
+import { connected, disconnectMember, placeAt, placeOf } from './cabal.js';
+import { boxSize, freeSpot } from './web.js';
+import Web from './Web.jsx';
 
 const newId = () => crypto.randomUUID();
 
@@ -10,10 +11,10 @@ export default function Cabal({ chart, change }) {
   const [name, setName] = useState('');
   const [description, describe] = useState('');
   const [target, choose] = useState('');
-  const drag = useRef(null);
-  const board = useRef(null);
   const find = id => members.find(m => m.id === id);
   const active = find(selected) || members[0];
+  const nodes = useMemo(() => members.map(m => ({ id: m.id, name: m.name, at: placeOf(m) })), [members]);
+  const edges = useMemo(() => links.map(l => ({ ...l, opacity: active && [l.from, l.to].includes(active.id) ? 1 : .5 })), [links, active?.id]);
   const candidates = active ? members.filter(m => !connected(links, active.id, m.id)) : [];
   const validName = (value, id) => value.trim() && !members.some(m =>
     m.id !== id && m.name.toLowerCase() === value.trim().toLowerCase());
@@ -25,7 +26,8 @@ export default function Cabal({ chart, change }) {
   function add(e) {
     e.preventDefault();
     if (!validName(name)) return;
-    const member = { id: newId(), name: name.trim(), ...freePosition(members) };
+    const spot = freeSpot(members.map(m => ({ ...placeOf(m), ...boxSize(m.name) })), name.trim());
+    const member = { id: newId(), name: name.trim(), ...placeAt(spot) };
     change(c => ({ ...c, members: [...c.members, member] }));
     pick(member.id);
     setName('');
@@ -41,12 +43,8 @@ export default function Cabal({ chart, change }) {
   function update(id, patch) {
     change(c => ({ ...c, members: c.members.map(m => m.id === id ? { ...m, ...patch } : m) }));
   }
-  function move(e, m) {
-    const d = drag.current;
-    if (!d || d.id !== m.id || e.pointerId !== d.pointer) return;
-    const rect = board.current.getBoundingClientRect();
-    update(m.id, position(d.x + (e.clientX - d.left)*100/rect.width, d.y + (e.clientY - d.top)*100/rect.height));
-  }
+  const move = places => change(c => ({ ...c, members: c.members.map(m =>
+    places.has(m.id) ? { ...m, ...placeAt(places.get(m.id)) } : m) }));
   return <>
     <form className="iv-row" onSubmit={add}>
       <input aria-label="Member name" placeholder="Cabal member name" value={name}
@@ -55,38 +53,9 @@ export default function Cabal({ chart, change }) {
     </form>
     {name.trim() && !validName(name) && <p>Use a distinct name or alias for each member.</p>}
     {active && <>
-      <p>Select a member to connect them. Drag to arrange, or use the arrow keys.
-        Pinch or use the buttons to zoom.</p>
-      <ZoomFrame count={members.length} shown={active.id} board={board} onPinch={() => { drag.current = null; }}>
-        {zoom => <>
-          <svg width="100%" height="100%" aria-hidden="true" style={{ overflow: 'visible' }}>
-            {links.map(l => {
-              const a = find(l.from), b = find(l.to);
-              if (!a || !b) return null;
-              const x = (a.x+b.x)/2 + '%', y = (a.y+b.y)/2 + '%';
-              return <g key={l.id}>
-                <line x1={a.x+'%'} y1={a.y+'%'} x2={b.x+'%'} y2={b.y+'%'}
-                  stroke="var(--accent)" strokeWidth={Math.max(1, 2*zoom)} opacity={[a,b].includes(active) ? 1 : .5} />
-                <text x={x} y={y} dy="0.3em" textAnchor="middle" fill="var(--ink)" stroke="var(--base)"
-                  strokeWidth={5*zoom} paintOrder="stroke" fontSize={14*zoom}>{l.label.length > 16 ? l.label.slice(0,15)+'…' : l.label}</text>
-              </g>;
-            })}
-          </svg>
-          {members.map(m => <button key={m.id} className="iv-member" title={m.name}
-            aria-pressed={m.id === active.id} style={{ left: m.x+'%', top: m.y+'%' }}
-            onClick={() => { if (m.id !== active.id) pick(m.id); }}
-            onPointerDown={e => {
-              if (!e.isPrimary || e.button !== 0) return;
-              e.currentTarget.setPointerCapture(e.pointerId);
-              drag.current = { id:m.id, pointer:e.pointerId, x:m.x, y:m.y, left:e.clientX, top:e.clientY };
-            }}
-            onPointerMove={e => move(e,m)} onLostPointerCapture={() => { drag.current = null; }}
-            onKeyDown={e => {
-              const delta = { ArrowUp:[0,-4], ArrowDown:[0,4], ArrowLeft:[-4,0], ArrowRight:[4,0] }[e.key];
-              if (delta) { e.preventDefault(); update(m.id, position(m.x+delta[0],m.y+delta[1])); }
-            }}>{m.name}</button>)}
-        </>}
-      </ZoomFrame>
+      <p>Select a member to connect them. Drag a member to arrange, or use the arrow keys. Others make room.
+        Drag the background to look around, and pinch or use the buttons to zoom.</p>
+      <Web nodes={nodes} edges={edges} shown={active.id} onPick={id => { if (id !== active.id) pick(id); }} onMove={move} />
       <div className="iv-row">
         <select aria-label="Selected member" value={active.id} onChange={e => pick(e.target.value)}>
           {members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}

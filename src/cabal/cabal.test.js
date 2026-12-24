@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyPatch, clampZoom, connected, diffChart, disconnectMember, emptyChart, fitZoom, freePosition, isEmptyPatch,
-  joinPatches, minZoom, position, sameChart } from './cabal.js';
+import { applyPatch, connected, diffChart, disconnectMember, emptyChart, isEmptyPatch, joinPatches, onPaper, placeAt, placeOf,
+  position, sameChart } from './cabal.js';
 
 const chart = { members: ['a','b','c'].map(id => ({id,name:id,x:10,y:60})),
   links: [{from:'a',to:'b',label:'Allies'}, {from:'c',to:'a',label:'Rivals'}, {from:'b',to:'c',label:'Friends'}] };
@@ -12,20 +12,28 @@ test('connections reject self-links and reversed duplicates, movement stays with
   assert.deepEqual(position(-1,150),{x:0,y:100});
 });
 
-test('small cabals open at full size and larger organizations open zoomed out', () => {
-  assert.deepEqual([0,1,6].map(fitZoom),[1,1,1]);
-  assert.equal(fitZoom(24),.5);
-  assert.equal(fitZoom(5000),minZoom);
-  assert.deepEqual([0,.5,3].map(clampZoom),[minZoom,.5,1]);
+test('a place on the endless web survives saving, and earlier versions still get one they can show', () => {
+  for (const at of [{ x: 0, y: 0 }, { x: -37.4, y: 81.2 }, { x: 5000, y: -1234.5 }]) {
+    const kept = { id: 'a', name: 'a', ...placeAt(at) };
+    assert.deepEqual(placeOf(kept), at);
+    assert.ok([kept.x, kept.y].every(n => n >= 0 && n <= 100));
+  }
+  assert.deepEqual(Object.values(placeAt({ x: 1e9, y: -1e9 })), [100, 0, 1e5, -1e5]);
 });
 
-test('new members of a large organization do not land on top of each other', () => {
-  const members = [];
-  while (members.length < 40) members.push(freePosition(members));
-  members.forEach((a,i) => {
-    assert.deepEqual(position(a.x,a.y),a);
-    members.slice(i+1).forEach(b => assert.ok(Math.hypot(a.x-b.x,a.y-b.y) > 8));
-  });
+test('charts from earlier versions keep their arrangement', () => {
+  assert.deepEqual(placeOf({ x: 50, y: 50 }), { x: 0, y: 0 });
+  assert.deepEqual(placeOf({ x: 100, y: 0 }), { x: 150, y: -200 });
+  // Moved sideways by an earlier version, which knows only x and y.
+  assert.deepEqual(placeOf({ ...placeAt({ x: 900, y: 700 }), x: 60 }), { x: 30, y: 700 });
+});
+
+test('the printed sheet shows the whole chart', () => {
+  const old = [{ id: 'a', x: 10, y: 90 }, { id: 'b', x: 33, y: 0 }];
+  onPaper(old).forEach((m, i) => { assert.ok(Math.abs(m.x - old[i].x) < 1e-9 && Math.abs(m.y - old[i].y) < 1e-9); });
+  const wide = onPaper([{ x: -900, y: 0 }, { x: 0, y: 0 }, { x: 900, y: 100 }].map(placeAt));
+  assert.deepEqual(wide.map(m => Math.round(m.x)), [0, 50, 100]);
+  assert.deepEqual(wide.map(m => Math.round(m.y)), [50, 50, 75]);
 });
 
 test('member removal retains other connections and does not change the original graph', () => {
@@ -74,4 +82,13 @@ test('damaged patches cannot damage a chart', () => {
     { links: { q: { from: 'a', to: 'nobody', label: 'x' } } }]) assert.deepEqual(applyPatch(start, patch), start);
   assert.deepEqual(applyPatch(start, { members: { a: { x: 900 } } }).members[0], m('a', 100));
   assert.deepEqual(applyPatch(undefined, null), emptyChart);
+  assert.deepEqual(applyPatch(start, { members: { a: { wx: 'far' } } }), start);
+});
+
+test('a move beyond the old edge travels, and an earlier version does not undo the place', () => {
+  const far = { ...start, members: [{ ...start.members[0], ...placeAt({ x: 700, y: 0 }) }, ...start.members.slice(1)] };
+  const farther = { ...far, members: [{ ...far.members[0], ...placeAt({ x: 800, y: 0 }) }, ...far.members.slice(1)] };
+  assert.deepEqual(diffChart(far, farther).members, { a: { wx: 800 } });
+  assert.deepEqual(applyPatch(far, diffChart(far, farther)), farther);
+  assert.ok(isEmptyPatch(diffChart(far, { ...far, members: far.members.map(({ wx, wy, ...rest }) => rest) })));
 });
