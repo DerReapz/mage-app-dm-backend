@@ -1,10 +1,12 @@
 # Google Maps and Street View
 
-The Map tab can also open Google's own map, with Street View. It is optional: without a Google key there is no button for it, and everything else works as before. Only the person who opens it sees it. Drawings and tokens stay on the picture and satellite maps, because [Google's terms](https://cloud.google.com/maps-platform/terms) (3.2.3 e) do not allow its map beside, or linked to, another company's map.
+The Map tab can also open Google's own map, with Street View. It is optional: without a Google key there is no button for it, and everything else works as before. **Bring all here** opens the same place, or the same spot in Street View, for everyone who has the Map tab open; each person can look around from there. The background lock covers it. Drawings and markers are live for everyone, in the same colors as on the satellite map, and markers also show in Street View.
+
+They are kept apart from the satellite map's drawings, because [Google's terms](https://cloud.google.com/maps-platform/terms) (3.2.3 e) do not allow its map beside, or linked to, another company's map. The terms (3.2.3 c) also forbid tracing its roads and buildings.
 
 ## Setup
 
-1. Run `migrations/028_google_map.sql` in the SQL Editor (after 009). It is safe to re-run.
+1. Run `migrations/028_google_map.sql` in the SQL Editor (after 009), then `migrations/029_google_sync.sql` (after 024) for the shared place and the drawings. Both are safe to re-run. If 024 is ever run again, run 029 after it.
 2. Create a project in the [Google Cloud console](https://console.cloud.google.com/) and link a billing account to it. Google asks for a payment card. Only the owner of Mage needs this.
 3. Enable two services for the project: [Maps JavaScript API](https://console.cloud.google.com/apis/library/maps-backend.googleapis.com) for the map and Street View, and [Geocoding API](https://console.cloud.google.com/apis/library/geocoding-backend.googleapis.com) for finding places by name.
 4. Under [Keys & Credentials](https://console.cloud.google.com/google/maps-apis/credentials), choose **Create credentials → API key**. Restrict it to those two services under **API restrictions**, and under **Application restrictions → Websites** add:
@@ -25,5 +27,7 @@ To see this month's count: `select * from google_use order by month desc;`
 ## How it works
 
 - `google_map(session)` says whether there is a key. `google_map(session,'open')` and `'search'` count one and give the key, only to people in the chronicle.
+- `battlemaps.google` is where everyone was last brought. Phones use it for 30 days.
+- `google_strokes` holds the drawings as `[lat, lng]` points. One point is a marker.
 - `src/google/` must stay identical in the player and DM apps.
 - `tests/google.sql` checks the rules in a disposable, empty database.

@@ -1,4 +1,5 @@
--- Rules of migration 028: who gets the Google key, and that openings and searches stop in time.
+-- Rules of migrations 028 and 029: who gets the Google key, that openings and searches stop in
+-- time, and who may draw on Google's map and bring everyone to a place.
 -- Disposable, empty database only. Rolls everything back.
 \set ON_ERROR_STOP on
 begin;
@@ -53,5 +54,26 @@ select pg_temp.is('a new month starts again',google_map(:'s','open')->>'key',:'k
 reset role;
 select set_google_key(); set local role authenticated;
 select pg_temp.is('and it can be switched off',google_map(:'s'),'{"ready":false}'::jsonb);
+
+-- ── Drawing together (029) ──
+create function pg_temp.draw(p uuid) returns void language sql as $$
+  insert into google_strokes(session_id,created_by,thickness,zoom,points) values('00000000-0000-4000-8000-0000000000aa',p,4,15,'[[41.8,-87.6]]') $$;
+create function pg_temp.ink() returns integer language sql as $$ select count(*)::int from google_strokes $$;
+select pg_temp.me(:'eve'); select pg_temp.fails(format('select pg_temp.draw(%L)',:'eve'),'%row-level security%');
+select pg_temp.me(:'ada'); select pg_temp.draw(:'ada');
+select pg_temp.fails(format('select pg_temp.draw(%L)',:'dm'),'%row-level security%');
+select pg_temp.fails('update google_strokes set thickness=9','%permission denied%');
+select pg_temp.me(:'eve'); select pg_temp.is('strangers see nothing',pg_temp.ink(),0);
+select pg_temp.me(:'dm'); select pg_temp.is('the DM sees it',pg_temp.ink(),1); select pg_temp.draw(:'dm');
+select pg_temp.me(:'ada'); delete from google_strokes; select pg_temp.is('a player erases only their own',pg_temp.ink(),1);
+select pg_temp.draw(:'ada'); select satellite_map(:'s');
+reset role; delete from session_members where player_id=:'ada'; insert into session_members(session_id,player_id) values(:'s',:'eve');
+set local role authenticated; select pg_temp.me(:'eve');
+select pg_temp.is('drawings keep their color',(select string_agg((p->>'name')||(p->>'slot'),' ' order by (p->>'slot')::int) from jsonb_array_elements(satellite_map(:'s')->'people') p),'Dee0 Ada1 Eve2');
+insert into battlemaps(session_id) values(:'s'); update battlemaps set google='{"lat":51.4,"lng":0.5,"zoom":15,"at":1}';
+select pg_temp.fails('update battlemaps set google=''{"lat":141,"lng":0,"zoom":3}''','%battlemaps_google_check%');
+select pg_temp.me(:'dm'); update battlemaps set background_locked=true;
+select pg_temp.me(:'eve'); select pg_temp.fails('update battlemaps set google=null','%background is locked%');
+select pg_temp.me(:'dm'); update battlemaps set google=null; delete from google_strokes; select pg_temp.is('the DM can erase everything',pg_temp.ink(),0);
 rollback;
 \echo 'google: ok'

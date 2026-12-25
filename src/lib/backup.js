@@ -32,12 +32,12 @@ export async function readChronicle(client, id, drafts = {}) {
       rows.push(...more);
     }
   };
-  // Rewards, transcripts and the satellite map came with database updates 017 to 019 and 024.
+  // Rewards, transcripts and drawings on real maps came with database updates 017 to 019, 024 and 029.
   const ifAdded = (rows) => rows.catch((e) => { if (lootMissing(e)) return []; throw e; });
 
   // First, because rewards that are being shared out are not in the library meanwhile.
   const { offer = null } = await ifAdded(read(client.rpc('dm_loot', { p_session: id })));
-  const [members, characters, chapters, transcripts, reward_library, rewards, battlemaps, battlemap_library, satellite_strokes] = await Promise.all([
+  const [members, characters, chapters, transcripts, reward_library, rewards, battlemaps, battlemap_library, satellite_strokes, google_strokes] = await Promise.all([
     read(client.from('session_members').select('*, profiles(handle)').eq('session_id', id)),
     read(client.from('characters').select('*, profiles(handle)').eq('session_id', id)),
     all('story_pages', 'session_id', id),
@@ -47,6 +47,7 @@ export async function readChronicle(client, id, drafts = {}) {
     all('battlemaps', 'session_id', id),
     all('battlemap_library', 'session_id', id),
     ifAdded(all('satellite_strokes', 'session_id', id)),
+    ifAdded(all('google_strokes', 'session_id', id)),
   ]);
   await Promise.all([
     ...transcripts.map(async (t) => { t.lines = await all('transcript_lines', 'transcript_id', t.id, 'at'); }),
@@ -65,7 +66,7 @@ export async function readChronicle(client, id, drafts = {}) {
   return {
     format: 'mage-chronicle-backup', version: 1, exported_at: new Date().toISOString(),
     session, members, characters, chapters, transcripts, reward_library, shared_offer: offer, rewards,
-    battlemaps, battlemap_library, satellite_strokes, missing_pictures: [],
+    battlemaps, battlemap_library, satellite_strokes, google_strokes, missing_pictures: [],
   };
 }
 

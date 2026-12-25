@@ -98,10 +98,10 @@ export async function readSatellite(client, sessionId) {
 export const STROKE = 'id, created_by, thickness, zoom, points';
 
 // The server sends at most 1,000 rows at a time.
-export async function readStrokes(client, sessionId) {
+export async function readStrokes(client, sessionId, table = 'satellite_strokes') {
   const rows = [];
   for (;;) {
-    const query = client.from('satellite_strokes').select(STROKE).eq('session_id', sessionId).order('id').limit(1000);
+    const query = client.from(table).select(STROKE).eq('session_id', sessionId).order('id').limit(1000);
     const { data, error } = await (rows.length ? query.gt('id', rows.at(-1).id) : query);
     if (error) throw error;
     rows.push(...data);

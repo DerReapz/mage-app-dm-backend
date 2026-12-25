@@ -2,35 +2,50 @@ import { useEffect, useRef, useState } from 'react';
 import './google.css';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
-import { parsePlace } from '../satellite/satellite.js';
-import { googleMap, keepPlace, lastPlace, loadGoogle, tapReach } from './google.js';
+import { inkColor, parsePlace } from '../satellite/satellite.js';
+import GoogleInk from './GoogleInk.jsx';
+import { googleMap, keepPlace, lastPlace, loadGoogle, sharedPlace, tapReach } from './google.js';
 
 // Google counts every new map, so the first one is kept until the app closes.
 let kept = null; // { box, map, streets, service, geocoder, coverage }
 let opening = null, denied = false;
+let followed = null; // the time of the shared place this phone went to last
 
 async function open(sessionId) {
   const { ready, key, full } = await googleMap(supabase, sessionId, 'open');
   if (full) throw new Error('This month\'s free Google Maps openings are used up. They start again next month.');
   if (!ready) throw new Error('Google Maps has been switched off.');
   const maps = await loadGoogle(key);
-  const [{ Map }, { StreetViewService, StreetViewCoverageLayer }, { Geocoder }] =
-    await Promise.all(['maps', 'streetView', 'geocoding'].map((name) => maps.importLibrary(name)));
+  const [{ Map, Polyline }, { StreetViewService, StreetViewCoverageLayer }, { Geocoder }, { Marker }] =
+    await Promise.all(['maps', 'streetView', 'geocoding', 'marker'].map((name) => maps.importLibrary(name)));
   const box = document.createElement('div');
   const { lat, lng, zoom } = lastPlace();
   const map = new Map(box, {
     center: { lat, lng }, zoom, minZoom: 2, gestureHandling: 'greedy', clickableIcons: false,
     fullscreenControl: false, mapTypeControl: true, streetViewControl: true, zoomControl: true,
+    tilt: 0, rotateControl: false, // drawing needs a flat map
   });
   map.addListener('idle', () => keepPlace({ ...map.getCenter().toJSON(), zoom: map.getZoom() }));
   const streets = map.getStreetView();
   streets.setOptions({ enableCloseButton: false, fullscreenControl: false, motionTracking: false, addressControl: true });
-  return kept = { box, map, streets, service: new StreetViewService(), geocoder: new Geocoder(), coverage: new StreetViewCoverageLayer() };
+  return kept = { Polyline, Marker, box, map, streets, service: new StreetViewService(), geocoder: new Geocoder(), coverage: new StreetViewCoverageLayer() };
 }
 
-// Google's own map, for looking around only. It is this phone's alone: drawings and tokens
-// stay on the other maps, and Google does not allow its map beside or linked to another one.
-export default function GoogleMap({ sessionId, isDM, onClose }) {
+async function goTo({ map, streets, service }, { lat, lng, zoom, pano, heading = 0, pitch = 0 }) {
+  map.setCenter({ lat, lng });
+  map.setZoom(zoom);
+  if (!pano) { streets.setVisible(false); return; }
+  // Google may have replaced the picture since.
+  const { data } = await service.getPanorama({ pano }).catch(() => service.getPanorama({ location: { lat, lng }, preference: 'nearest', radius: 100 }));
+  streets.setPano(data.location.pano);
+  streets.setPov({ heading, pitch });
+  streets.setVisible(true);
+}
+
+// Google's own map and Street View, with drawings of its own. Google does not allow its map
+// beside or linked to another one, so nothing here comes from the satellite map.
+// home: where everyone was last brought. onHome is missing for those who may not do that.
+export default function GoogleMap({ sessionId, me, isDM, people, onPeople, home, onHome, onMsg, onClose }) {
   const G = useTheme();
   const [google, setGoogle] = useState(kept);
   const [note, setNote] = useState('');
@@ -39,7 +54,7 @@ export default function GoogleMap({ sessionId, isDM, onClose }) {
   const [walking, setWalking] = useState(false); // Street View is open
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const frame = useRef(null);
+  const [frame, setFrame] = useState(null);
 
   useEffect(() => {
     let gone = false;
@@ -50,13 +65,29 @@ export default function GoogleMap({ sessionId, isDM, onClose }) {
   }, []);
 
   useEffect(() => {
-    if (!google) return;
-    frame.current.append(google.box);
+    if (!google || !frame) return;
+    frame.append(google.box);
     const look = () => setWalking(google.streets.getVisible());
     look();
     const watch = google.streets.addListener('visible_changed', look);
     return () => { watch.remove(); google.box.remove(); };
-  }, [google]);
+  }, [google, frame]);
+
+  // Someone brought everyone here, now or while this was closed.
+  useEffect(() => {
+    const place = sharedPlace(home);
+    if (!google || !place || followed === place.at) return;
+    followed = place.at;
+    setPicking(false);
+    goTo(google, place).catch(() => setNote('Street View did not open here. You see the place on the map.'));
+  }, [google, home?.at]);
+
+  const bring = () => {
+    const { map, streets } = google, at = Date.now(), zoom = map.getZoom();
+    const inStreet = streets.getVisible(), spot = (inStreet && streets.getPosition()) || map.getCenter();
+    followed = at; // this phone is there already
+    onHome({ ...spot.toJSON(), zoom, at, ...(inStreet && { pano: streets.getPano(), heading: streets.getPov().heading, pitch: streets.getPov().pitch }) });
+  };
 
   useEffect(() => {
     if (!google || !picking) return;
@@ -117,15 +148,24 @@ export default function GoogleMap({ sessionId, isDM, onClose }) {
           ? <button type="button" data-back onClick={() => google.streets.setVisible(false)} style={button(true)}>← BACK TO THE MAP</button>
           : <button type="button" disabled={!google || refused} aria-pressed={picking} onClick={() => { setNote(''); setPicking(!picking); }}
             style={button(picking, !google || refused)}>🚶 STREET VIEW</button>}
+        {onHome && <button type="button" disabled={!google || refused} onClick={bring}
+          title="Everyone sees what you see now, and can look around from there" style={button(false, !google || refused)}>BRING ALL HERE</button>}
         <input value={text} onChange={(e) => setText(e.target.value)} enterKeyHint="search" aria-label="Place to find on Google Maps"
           placeholder="Town, street or landmark" autoComplete="off" maxLength={500}
           style={{ background: G.surface, border: `1px solid ${G.border}`, color: G.text }} />
         <button disabled={!google || refused || busy || !text.trim()} style={button(false, !google || refused || busy || !text.trim())}>{busy ? 'SEARCHING…' : 'GO'}</button>
       </form>
+      {google && !refused && <GoogleInk google={google} frame={frame} sessionId={sessionId} me={me} isDM={isDM} people={people} onPeople={onPeople}
+        idle={walking || picking} onDraw={() => setNote('')} onMsg={onMsg} button={button} />}
       {message && <p className="google-note" role="status" style={{ color: G.textDim }}>{message}</p>}
-      <div ref={frame} className="google-map" style={{ border: `1px solid ${G.border}` }} />
+      <div ref={setFrame} className="google-map" style={{ border: `1px solid ${G.border}` }} />
+      <div className="google-people" style={{ color: G.textDim }}>
+        {people.map((p) => (
+          <span key={p.id}><i style={{ background: inkColor(p.slot) }} />{p.name}{p.dm ? ' (DM)' : ''}{p.id === me?.id ? ' (you)' : ''}</span>
+        ))}
+      </div>
       <p className="google-terms" style={{ color: G.muted }}>
-        Only you see this view. Using it means you accept Google's{' '}
+        Drawings here are shared, and separate from the other maps. Please do not trace Google's roads or buildings. Using this view means you accept Google's{' '}
         <a href="https://maps.google.com/help/terms_maps/" target="_blank" rel="noreferrer">terms</a> and{' '}
         <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">privacy policy</a>.
       </p>
