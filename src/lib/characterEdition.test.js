@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canReward, describeCharacter, narrativeFields, rewardEditions, sessionCharacters } from './characterEdition.js';
+import { canReward, chartName, describeCharacter, narrativeFields, rewardEditions, sessionCharacters } from './characterEdition.js';
 
 const row = { name: 'Test', sheet: { identity: { name: 'Ada' }, arete: [true] } };
 test('legacy sheets use the unconfirmed profile, never a named publication edition', () => {
@@ -93,4 +93,23 @@ test('rewards go to the editions the database allows, and only 2nd Edition befor
   assert.equal(canReward({...row,source_char_id:null},now),false);
   assert.equal(canReward({...row,sheet:{}},now),false);
   assert.equal(canReward({...row,edition_id:'mage-ascension-m20'},now),false);
+});
+
+test('Werewolf sheets show with their own tracks and wait for their database update',()=>{
+  const werewolf=()=>({edition_id:'werewolf-the-apocalypse-2e',schema_version:1,source_char_id:'one',sheet:{
+    identity:{name:'Runs-Ahead',tribe:'Fianna'},rank:1,attributes:{Strength:5},abilities:{'Primal-Urge':3},
+    renown:{Glory:10},temporary:{Glory:4},health:Array(7).fill(3),
+    ...Object.fromEntries(['rage','gnosis','willpower'].flatMap(k=>[[k,3],[k+'Boxes',[1,1,2,...Array(7).fill(0)]]])),
+  }});
+  assert.equal(describeCharacter(werewolf()).supported,true);
+  assert.match(describeCharacter(werewolf()).label,/^Werewolf/);
+  assert.deepEqual([chartName(werewolf()),chartName({edition_id:'mummy-the-resurrection'}),chartName({})],['Pack chart','Group chart','Cabal chart']);
+  for (const edit of [s=>{s.health.pop();},s=>{s.attributes.Strength=6;},s=>{delete s.gnosisBoxes;},s=>{s.rank='1';},s=>{s.identity.tribe=null;},s=>{s.renown=[11];}]) {
+    const row=werewolf();
+    edit(row.sheet);
+    assert.equal(describeCharacter(row).supported,false,String(edit));
+  }
+  assert.equal(describeCharacter({edition_id:'werewolf-the-apocalypse-2e',sheet:{}}).name,'Unnamed werewolf');
+  assert.equal(canReward(werewolf(),['mage-ascension-2e','mummy-the-resurrection']),false);
+  assert.equal(canReward(werewolf(),['werewolf-the-apocalypse-2e']),true);
 });

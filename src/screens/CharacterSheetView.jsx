@@ -1,4 +1,5 @@
 import MummyView from './MummyView.jsx';
+import WerewolfView from './WerewolfView.jsx';
 import SecondEditionView from './SecondEditionView.jsx';
 import { describeCharacter, narrativeFields } from '../lib/characterEdition.js';
 import { useMemo } from 'react';
@@ -65,8 +66,10 @@ export default function CharacterSheetView({ character, onBack }) {
   const { supported, label, name } = describeCharacter(character);
   const second = supported && character.edition_id === 'mage-ascension-2e';
   const mummy = supported && character.edition_id === 'mummy-the-resurrection';
-  const sheet = useMemo(() => supported && !second && !mummy ? mergeSheet(character.sheet) : null, [character.sheet, supported, second, mummy]);
+  const werewolf = supported && character.edition_id === 'werewolf-the-apocalypse-2e';
+  const sheet = useMemo(() => supported && !second && !mummy && !werewolf ? mergeSheet(character.sheet) : null, [character.sheet, supported, second, mummy, werewolf]);
   if (mummy) return <MummyView sheet={character.sheet} name={name} onBack={onBack}/>;
+  if (werewolf) return <WerewolfView sheet={character.sheet} name={name} onBack={onBack}/>;
   if (second) return <SecondEditionView sheet={character.sheet} name={name} onBack={onBack}/>;
   if (!supported) return (
     <div style={{ minHeight: '100dvh', background: G.bg, color: G.text }}>
