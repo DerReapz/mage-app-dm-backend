@@ -1,4 +1,4 @@
--- Rules of migration 025: who may log a roll, who reads it, and that dice cannot change.
+-- Rules of migrations 025 and 026: who may log a roll, who reads it, and that dice cannot change.
 -- Disposable, empty database only. Rolls everything back.
 \set ON_ERROR_STOP on
 begin;
@@ -58,6 +58,17 @@ select pg_temp.fails('insert into dice_rolls(id) values(gen_random_uuid())','%pe
 select pg_temp.fails('delete from dice_rolls','%permission denied%');
 select pg_temp.me(:'dm'); select pg_temp.is('only what is allowed',pg_temp.log(),'Ada Aria 7 [[10, 7, 1], [10], [4]] [[10], [2]] | Bo 6 [[]] [[3]]');
 select pg_temp.fails('update dice_rolls set difficulty=2','%permission denied%');
+-- ── The DM rolls ──
+create function pg_temp.dm_roll(id text,dice text,everyone boolean) returns void language sql as $$
+  select log_roll(('00000000-0000-4000-8000-00000000000'||id)::uuid,'00000000-0000-4000-8000-0000000000aa',6,dice::jsonb,'[[]]',everyone) $$;
+select pg_temp.dm_roll('5','[[10]]',true); select pg_temp.dm_roll('6','[[2]]',false); select pg_temp.roll('7',6,'[[3]]');
+select pg_temp.dm_roll('5','[[10],[8]]',true);
+select pg_temp.fails('select pg_temp.dm_roll(''6'',''[[2]]'',true)','%cannot be changed');
+select pg_temp.is('the DM sees all of it',(select count(*)::int from dice_rolls),5);
+select pg_temp.me(:'ada'); select pg_temp.is('players see only what is public',pg_temp.log(),'Dee 6 [[10], [8]] [[]]');
+select pg_temp.fails('select pg_temp.dm_roll(''8'',''[[2]]'',true)','Only the DM can roll for everyone');
+select pg_temp.me(:'eve'); select pg_temp.is('strangers still see nothing',pg_temp.log(),null::text);
+select pg_temp.me(:'cy'); select pg_temp.is('nor does another DM',pg_temp.log(),null::text);
 reset role; set local role anon; select pg_temp.fails('select pg_temp.roll(''4'',6,''[[5]]'')','permission denied%'); reset role;
 -- ── Leaving, and the newest 1,000 ──
 delete from session_members where player_id=:'ada'; delete from characters;
