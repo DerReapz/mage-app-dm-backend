@@ -50,11 +50,25 @@ function mummy(sheet) {
     list(sheet.health,12,3) && list(sheet.willBoxes,10,2) && list(sheet.sekhemBoxes,10,2);
 }
 
+function werewolf(sheet) {
+  const valid = (v,max) => Number.isInteger(v) && v>=0 && v<=max;
+  const list = (v,length,max) => Array.isArray(v) && v.length===length && v.every(n=>valid(n,max));
+  return object(sheet) && object(sheet.identity) && ['name','tribe'].every(k=>typeof sheet.identity[k]==='string') &&
+    valid(sheet.rank,5) && ['rage','gnosis','willpower'].every(k=>valid(sheet[k],10) && list(sheet[k+'Boxes'],10,2)) &&
+    [['attributes',5],['abilities',5],['renown',10],['temporary',10]].every(([k,max])=>object(sheet[k]) && Object.values(sheet[k]).every(n=>valid(n,max))) &&
+    list(sheet.health,7,3);
+}
+
 const editions = {
   'mage-ascension-2e': ['Mage · 2nd Edition', secondEdition],
   'mummy-the-resurrection': ['Mummy · The Resurrection', mummy],
+  'werewolf-the-apocalypse-2e': ['Werewolf · The Apocalypse, 2nd Edition', werewolf],
   [currentProfile]: ['Mage · edition unconfirmed', compatible],
 };
+
+const unnamed = new Map([['mummy-the-resurrection', 'Unnamed mummy'], ['werewolf-the-apocalypse-2e', 'Unnamed werewolf']]);
+const charts = new Map([['mummy-the-resurrection', 'Group chart'], ['werewolf-the-apocalypse-2e', 'Pack chart']]);
+export const chartName = row => charts.get(row.edition_id) || 'Cabal chart';
 
 // Which editions the database lets a DM reward. Before update 023 it cannot say, and only
 // 2nd Edition works. A failed check answers null, so that it can be made again.
@@ -73,7 +87,7 @@ export function describeCharacter(row) {
   const version = Number.isSafeInteger(row.schema_version) && row.schema_version >= 1 ? row.schema_version : 1;
   const [label, check] = Object.hasOwn(editions, id) ? editions[id] : [id];
   const supported = version === 1 && !!check && check(row.sheet);
-  const name = (supported && row.sheet.identity?.name) || row.name || (id === 'mummy-the-resurrection' ? 'Unnamed mummy' : 'Unnamed Mage');
+  const name = (supported && row.sheet.identity?.name) || row.name || unnamed.get(id) || 'Unnamed Mage';
   return { id, version, name, supported, label: label + ' · schema ' + version };
 }
 

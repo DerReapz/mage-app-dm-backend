@@ -2,7 +2,7 @@ import { useEffect, useReducer, useRef } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
 import { cabalError, cabalStore, chartOf, createCabalEditor } from '../lib/cabalEditor.js';
-import { describeCharacter } from '../lib/characterEdition.js';
+import { chartName, describeCharacter } from '../lib/characterEdition.js';
 import { Header } from '../components/SharedUI.jsx';
 import Cabal from '../cabal/Cabal.jsx';
 import { chartColours } from '../cabal/cabal.js';
@@ -31,7 +31,7 @@ export default function CabalScreen({ character, sessionId, onBack }) {
   const state = editor.current?.state();
   const chart = editor.current?.chart() || chartOf(character.sheet);
   return <div style={{ minHeight: '100dvh', background: G.bg, paddingBottom: 40 }}>
-    <Header title={name} subtitle={(character.edition_id === 'mummy-the-resurrection' ? 'Group chart' : 'Cabal chart') + (character.profiles?.handle ? ' · ' + character.profiles.handle : '')} onBack={onBack} />
+    <Header title={name} subtitle={chartName(character) + (character.profiles?.handle ? ' · ' + character.profiles.handle : '')} onBack={onBack} />
     <div className="history-iv" style={{ ...chartColours(G), padding: '14px 16px 0', fontFamily: 'EB Garamond,serif', fontSize: 16 }}>
       <p role="status">{!source ? 'This character was shared by an old version of the player app. Ask the player to use Push Now in Settings, then you can change the chart.'
         : state?.error ? cabalError(state.error)
