@@ -5,3 +5,7 @@
 .google-note { margin-bottom:8px; font:15px 'EB Garamond',serif; }
 .google-terms { margin-top:6px; font:13px 'EB Garamond',serif; }
 .google-terms a { color:inherit; }
+.google-map .google-sheet { z-index:1; touch-action:none; cursor:crosshair; user-select:none; -webkit-user-select:none; }
+.google-people { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:8px; font:15px 'EB Garamond',serif; }
+.google-people span { display:inline-flex; align-items:center; gap:5px; overflow-wrap:anywhere; }
+.google-people i { width:12px; height:12px; border-radius:50%; flex:none; box-shadow:0 0 0 1px #0008,0 0 0 2px #fff3; }
