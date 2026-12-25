@@ -2,10 +2,10 @@ import { useTheme } from '../context/ThemeContext.jsx';
 import { Card, Header, Label } from '../components/SharedUI.jsx';
 import { HistoryCard, rows, title } from './SecondEditionView.jsx';
 
-const track=(rating,boxes)=>rating+' · '+boxes.filter(v=>v===1).length+' available, '+boxes.filter(v=>v===2).length+' spent';
+export const track=(rating,boxes)=>rating+' · '+boxes.filter(v=>v===1).length+' available, '+boxes.filter(v=>v===2).length+' spent';
 
 // A line for each named row, such as Allies · 2.
-const rated=list=>Array.isArray(list)?list.filter(r=>r?.name).map((r,i)=><div key={i} style={{margin:'3px 0 3px 8px'}}><strong>{String(r.name)}</strong> · {String(r.value)}</div>):null;
+export const rated=list=>Array.isArray(list)?list.filter(r=>r?.name).map((r,i)=><div key={i} style={{margin:'3px 0 3px 8px'}}><strong>{String(r.name)}</strong> · {String(r.value)}</div>):null;
 
 export default function MummyView({sheet:s,name,onBack}) {
   const G=useTheme();
