@@ -14,6 +14,24 @@ export const inkColor = (slot) => !Number.isInteger(slot) ? NO_INK
 export const inkWidth = (thickness, drawnAt, zoom) =>
   Math.min(60, Math.max(2, thickness * 2 ** (zoom - drawnAt)));
 
+// Esri has no close-up pictures of many places. The nearest wider picture is used there:
+// left, top and size say which part of it to enlarge. Null when there is none at all.
+// `missing` remembers what Esri does not have, so that it is asked for only once.
+export async function nearestPicture({ x, y, z }, load, missing) {
+  const failed = [];
+  for (let up = 0; up <= Math.min(z, 8); up++) {
+    const parts = 2 ** up, at = { x: Math.floor(x / parts), y: Math.floor(y / parts), z: z - up };
+    const name = `${at.z}/${at.y}/${at.x}`;
+    if (missing.has(name)) continue;
+    let picture;
+    try { picture = await load(at); } catch { failed.push(name); continue; }
+    // Only now is it certain that the key and the connection work.
+    failed.forEach((n) => missing.add(n));
+    return { picture, left: (x % parts) / parts, top: (y % parts) / parts, size: 1 / parts };
+  }
+  return null;
+}
+
 const place = (p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]) <= 90;
 export const readable = (stroke) => Array.isArray(stroke?.points) && stroke.points.length > 0 && stroke.points.every(place);
 

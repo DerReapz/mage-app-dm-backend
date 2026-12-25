@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findPlaces, inkColor, inkWidth, NO_INK, parsePlace, readable, readSatellite, readStrokes, tidyPoints } from './satellite.js';
+import { findPlaces, inkColor, inkWidth, nearestPicture, NO_INK, parsePlace, readable, readSatellite, readStrokes, tidyPoints } from './satellite.js';
 
 test('nobody shares a color, however many play', () => {
   const colors = Array.from({ length: 40 }, (_, slot) => inkColor(slot));
@@ -99,4 +99,23 @@ test('searching says what is wrong', async () => {
   assert.deepEqual(await findPlaces('Nowhere', null, 'k', esri({}).get), []);
   await assert.rejects(findPlaces('X', null, 'k', esri({ X: { error: { code: 403, message: 'no' } } }).get), /not switched on/);
   await assert.rejects(findPlaces('X', null, 'k', async () => { throw TypeError('Failed to fetch'); }), /connection/);
+});
+
+test('where Esri has no close-up picture, the right part of the nearest wider one is used', async () => {
+  const asked = [], missing = new Set();
+  const load = async ({ z, y, x }) => { asked.push(`${z}/${y}/${x}`); if (z > 17) throw Error('404'); return `${z}/${y}/${x}`; };
+  assert.deepEqual(await nearestPicture({ z: 17, y: 5, x: 9 }, load, missing), { picture: '17/5/9', left: 0, top: 0, size: 1 });
+  assert.deepEqual(await nearestPicture({ z: 19, y: 22, x: 39 }, load, missing), { picture: '17/5/9', left: .75, top: .5, size: .25 });
+  asked.length = 0;
+  await nearestPicture({ z: 19, y: 22, x: 39 }, load, missing);
+  assert.deepEqual(asked, ['17/5/9'], 'missing pictures are asked for only once');
+});
+
+test('without any picture there is nothing to show, and nothing is remembered as missing', async () => {
+  const missing = new Set();
+  let asked = 0;
+  assert.equal(await nearestPicture({ z: 19, y: 22, x: 39 }, async () => { asked++; throw Error('no connection'); }, missing), null);
+  assert.ok(asked > 1 && asked < 12);
+  assert.equal(missing.size, 0);
+  assert.equal(await nearestPicture({ z: 1, y: 0, x: 1 }, async () => { throw Error('no connection'); }, missing), null);
 });
