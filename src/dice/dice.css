@@ -51,7 +51,23 @@
   @keyframes dice-land { from { opacity:0; transform:translateY(-8px) rotate(-40deg); } }
 }
 
-/* A roll in the DM's Dice Log. */
+/* The DM chooses who sees a roll. */
+.dice-who { display:flex; margin:10px 0 0; padding:0; border:1px solid #aa9361; border-radius:5px; overflow:hidden; }
+.dice-who button { flex:1; min-height:44px; padding:6px 10px; border:0; background:#30291d; color:#c9c0ae; font-size:15px; cursor:pointer; }
+.dice-who button[aria-pressed=true] { background:#5b4a24; color:#ffe9b8; font-weight:600; }
+.dice-tag { display:inline-block; margin-left:8px; padding:1px 8px; border:1px solid #aa9361; border-radius:9px; font-size:13px; color:#f8dfac; }
+
+/* What the DM rolls for everyone, over whatever the player is looking at. */
+.dice-shown {
+  position:fixed; inset:calc(12px + env(safe-area-inset-top)) 12px auto; z-index:230; width:auto; max-width:420px; max-height:70dvh; margin:0 auto; padding:14px 16px 16px;
+  overflow-y:auto; border:1px solid #aa9361; border-radius:10px; background:#191819; color:#ebe6db; box-shadow:0 6px 30px #000c;
+}
+.dice-shown header { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.dice-shown header strong { font-size:18px; font-weight:600; color:#f8dfac; overflow-wrap:anywhere; }
+.dice-shown header button { flex:none; width:44px; height:44px; margin:-8px -10px -8px 0; border:0; background:none; color:#f8dfac; font-size:22px; cursor:pointer; }
+.dice-shown h3 { margin-top:4px; }
+
+/* A roll in the Dice Log. */
 .dice-entry { max-width:640px; margin:0 auto 12px; padding:14px 16px 18px; border:1px solid #aa936166; border-radius:8px; background:#191819; color:#ebe6db; }
 .dice-entry header { display:flex; justify-content:space-between; align-items:baseline; gap:12px; overflow-wrap:anywhere; }
 .dice-entry header strong { font-size:18px; font-weight:600; color:#f8dfac; }

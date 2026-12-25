@@ -175,7 +175,8 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
         <BattlemapPanel sessionId={session.id} />
       </div>
 
-      {tab === 'dice' && <div style={{ padding: '14px 16px 0' }}><DiceLogPanel sessionId={session.id} /></div>}
+      {tab === 'dice' && <div style={{ padding: '14px 16px 0' }}><DiceLogPanel sessionId={session.id} dmId={session.dm_id}
+        empty="No rolls yet. Your rolls show here, and those of players on the sheet they share with this chronicle." /></div>}
       {tab === 'rewards' && <RewardsPanel key={session.id} session={session} rows={rows} loading={loading} refresh={load}/>}
       <Toast msg={toast} />
     </div>

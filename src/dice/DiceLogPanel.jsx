@@ -11,8 +11,10 @@ function when(at) {
     : date.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ', ' + time;
 }
 
-// Every roll the players of a chronicle make, newest first and live.
-export default function DiceLogPanel({ sessionId }) {
+// The rolls of a chronicle, newest first and live. The database decides which: the DM reads
+// all of them, and players what the DM rolled for everyone. `dmId` marks the DM's own rolls.
+// Keep this file identical in the player and DM apps.
+export default function DiceLogPanel({ sessionId, dmId, empty }) {
   const G = useTheme();
   const [rolls, setRolls] = useState(null);
   const [limit, setLimit] = useState(PAGE);
@@ -24,7 +26,7 @@ export default function DiceLogPanel({ sessionId }) {
     const load = async () => {
       const turn = ++asked;
       const { data, error: problem } = await supabase.from('dice_rolls')
-        .select('id,player_name,character_name,difficulty,dice,paradox,created_at').eq('session_id', sessionId)
+        .select('*').eq('session_id', sessionId)
         .order('created_at', { ascending: false }).order('id').limit(limit + 1);
       if (gone || turn !== asked) return; // A newer answer is on its way.
       setError(!problem ? '' : missing(problem) ? 'The Dice Log needs database update 025.' : 'The Dice Log did not load: ' + problem.message);
@@ -45,10 +47,11 @@ export default function DiceLogPanel({ sessionId }) {
   return <section aria-label="Dice Log">
     {error && <p role="alert" style={{ ...note, color: G.text }}>{error}</p>}
     {!rolls && !error && <p style={note}>Loading…</p>}
-    {rolls?.length === 0 && <p style={note}>No rolls yet. When a player rolls on the sheet they share with this chronicle, it shows here.</p>}
+    {rolls?.length === 0 && <p style={note}>{empty}</p>}
     {rolls?.map((roll) => <article key={roll.id} className="dice-entry">
       <header>
-        <div><strong>{roll.player_name}</strong>{roll.character_name && <span> as {roll.character_name}</span>}</div>
+        <div><strong>{roll.player_name}</strong>{roll.character_name && <span> as {roll.character_name}</span>}
+          {dmId === roll.player_id && <span className="dice-tag">{roll.is_public ? 'Public' : 'Private'}</span>}</div>
         <time dateTime={roll.created_at}>{when(roll.created_at)}</time>
       </header>
       <Rolled roll={roll} />
