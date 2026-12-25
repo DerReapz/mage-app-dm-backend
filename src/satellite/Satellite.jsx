@@ -4,9 +4,10 @@ import 'leaflet/dist/leaflet.css';
 import './satellite.css';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
-import { NO_INK, STROKE, findPlaces, inkColor, inkWidth, parsePlace, readable, readStrokes, tidyPoints } from './satellite.js';
+import { NO_INK, STROKE, findPlaces, inkColor, inkWidth, nearestPicture, parsePlace, readable, readStrokes, tidyPoints } from './satellite.js';
 
-const TILES = 'https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token={token}';
+// blankTile=false: an error instead of a gray "not yet available" picture.
+const TILES = 'https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token={token}&blankTile=false';
 const SOURCES = 'Powered by Esri | Esri, Vantor, Earthstar Geographics, and the GIS User Community';
 const THICKNESSES = [2, 4, 8, 14];
 const NEAREST = 21;
@@ -60,10 +61,12 @@ export default function Satellite({ sessionId, me, isDM, info, onPeople, home, o
 
   useEffect(() => {
     // Sharp screens get pictures of twice the size.
-    const sharp = L.Browser.retina ? { tileSize: 128, zoomOffset: 1, maxNativeZoom: 18 } : { maxNativeZoom: 19 };
-    const tiles = L.tileLayer(TILES, { token: info.key, noWrap: true, maxZoom: NEAREST, attribution: SOURCES, ...sharp });
+    const sharp = L.Browser.retina ? { tileSize: 128, maxNativeZoom: 18 } : { maxNativeZoom: 19 };
+    const tiles = new Pictures({ token: info.key, noWrap: true, maxZoom: NEAREST, attribution: SOURCES, ...sharp });
     tiles.on('tileerror', () => setTrouble(true)).on('tileload', () => setTrouble(false)).addTo(map.current);
-    return () => { tiles.remove(); };
+    const again = () => tiles.retry();
+    window.addEventListener('online', again);
+    return () => { window.removeEventListener('online', again); tiles.remove(); };
   }, [info.key]);
 
   // The owner may have replaced the key since this was opened.
@@ -372,6 +375,39 @@ export default function Satellite({ sessionId, me, isDM, info, onPeople, home, o
     </div>
   );
 }
+
+// Esri's pictures, with the nearest wider one enlarged where there is no close-up.
+const Pictures = L.GridLayer.extend({
+  initialize(options) {
+    L.setOptions(this, options);
+    this.missing = new Set();
+    this.on('tileunload', ({ tile }) => tile.cancel());
+  },
+  createTile({ x, y, z }, done) {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 256;
+    let image;
+    tile.cancel = () => { if (image) { image.onload = image.onerror = null; image.src = ''; } };
+    const load = (at) => new Promise((loaded, failed) => {
+      image = new Image();
+      image.onload = () => loaded(image);
+      image.onerror = failed;
+      image.src = L.Util.template(TILES, { ...at, token: this.options.token });
+    });
+    const zoom = this.options.tileSize === 128 ? z + 1 : z;
+    nearestPicture({ x, y, z: zoom }, load, this.missing).then((found) => {
+      if (!found) { done(new Error('No picture'), tile); return; }
+      const { picture, left, top, size } = found, { naturalWidth: w, naturalHeight: h } = picture;
+      tile.getContext('2d').drawImage(picture, left * w, top * h, size * w, size * h, 0, 0, 256, 256);
+      done(null, tile);
+    });
+    return tile;
+  },
+  retry() {
+    this.missing.clear();
+    this.redraw();
+  },
+});
 
 // Whether a line passes within `reach` of a point on the screen, also between its points.
 function touches(m, { points }, p, reach) {
