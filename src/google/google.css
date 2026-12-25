@@ -1,0 +1,7 @@
+.google-map { position:relative; isolation:isolate; height:clamp(300px,58vh,680px); border-radius:3px; overflow:hidden; background:#1a1408; }
+.google-map > div { position:absolute; inset:0; }
+.google-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px; }
+.google-bar input { flex:1 1 150px; min-width:0; padding:7px 9px; border-radius:2px; font:16px 'EB Garamond',serif; }
+.google-note { margin-bottom:8px; font:15px 'EB Garamond',serif; }
+.google-terms { margin-top:6px; font:13px 'EB Garamond',serif; }
+.google-terms a { color:inherit; }
