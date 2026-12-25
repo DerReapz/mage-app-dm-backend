@@ -22,7 +22,7 @@ Storyteller-side companion app for the [self-attempt-maging-app](https://github.
 
 1. Create a project at https://supabase.com.
 2. SQL editor → paste [`supabase/schema.sql`](../supabase/schema.sql) → Run.
-   Then run `supabase/migrations/013` to `025` in order. 025 is the Dice Log: the rolls players make on the sheets they share, which only the DM can read. See [the satellite map](supabase/SATELLITE.md), and [the reward library](supabase/REWARDS.md) and [automatic transcripts](supabase/TRANSCRIPTS.md) for queries that show which are in place. Transcripts also need a server function and an OpenAI key.
+   Then run `supabase/migrations/013` to `026` in order. 025 is the Dice Log: the rolls players make on the sheets they share, which only the DM can read. 026 lets the DM roll too, privately or for everyone. See [the satellite map](supabase/SATELLITE.md), and [the reward library](supabase/REWARDS.md) and [automatic transcripts](supabase/TRANSCRIPTS.md) for queries that show which are in place. Transcripts also need a server function and an OpenAI key.
 3. Enable **Email** and **Confirm email**, then follow the [email verification and password recovery setup](EMAIL-SETUP.md). Use the same project as the player app.
 4. Copy the project URL and the **anon** (publishable) key.
 

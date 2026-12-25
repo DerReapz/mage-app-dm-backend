@@ -3,6 +3,12 @@
 -- apps keep working without it.
 begin;
 
+do $$ begin
+  if exists(select from information_schema.columns where table_schema='public' and table_name='dice_rolls' and column_name='is_public') then
+    raise exception 'Nothing to do: the Dice Log is in place, with the newer update 026.';
+  end if;
+end $$;
+
 -- A roll has Paradox dice, in `paradox`, and other dice, in `dice`. Each holds a throw and then the re-rolls of its 10s, such as [[10,7,1],[4]].
 -- Every re-roll has one die for each 10 in the one before it.
 create or replace function public.dice_are_real(p_rolls jsonb)
