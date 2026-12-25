@@ -7,12 +7,14 @@ import InviteCode from '../components/InviteCode.jsx';
 import RewardsPanel from '../components/RewardsPanel.jsx';
 import { useTabs } from '../lib/backButton.js';
 import StoryLogPanel from '../components/StoryLogPanel.jsx';
+import DiceLogPanel from '../dice/DiceLogPanel.jsx';
 import BattlemapPanel from '../components/BattlemapPanel.jsx';
 
 const TABS = [
   { id: 'chars',     label: 'Characters', icon: '⬟' },
   { id: 'rewards', label: 'Rewards', icon: '✦' },
   { id: 'chronicle', label: 'Chronicle',  icon: '✒' },
+  { id: 'dice',      label: 'Dice Log',   icon: '⚄' },
   { id: 'map',       label: 'Map',        icon: '⬢' },
 ];
 
@@ -173,6 +175,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
         <BattlemapPanel sessionId={session.id} />
       </div>
 
+      {tab === 'dice' && <div style={{ padding: '14px 16px 0' }}><DiceLogPanel sessionId={session.id} /></div>}
       {tab === 'rewards' && <RewardsPanel key={session.id} session={session} rows={rows} loading={loading} refresh={load}/>}
       <Toast msg={toast} />
     </div>
