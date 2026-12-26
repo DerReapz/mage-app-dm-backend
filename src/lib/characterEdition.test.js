@@ -115,6 +115,26 @@ test('Werewolf sheets show with their own tracks and wait for their database upd
   assert.equal(canReward(werewolf(),['werewolf-the-apocalypse-2e']),true);
 });
 
+test('Changeling sheets show with both kinds of health and wait for their database update',()=>{
+  const changeling=()=>({edition_id:'changeling-the-dreaming-2e',schema_version:1,source_char_id:'one',sheet:{
+    identity:{name:'Maren',kith:'Sidhe',seeming:'Wilder'},attributes:{Appearance:7},abilities:{Kenning:3},realms:{Fae:2},
+    banality:3,temporaryBanality:9,extraBruised:3,health:Array(10).fill(2),chimerical:Array(10).fill(1),
+    ...Object.fromEntries(['glamour','willpower'].flatMap(k=>[[k,3],[k+'Boxes',[1,1,2,...Array(7).fill(0)]]])),
+  }});
+  assert.equal(describeCharacter(changeling()).supported,true);
+  assert.match(describeCharacter(changeling()).label,/^Changeling/);
+  assert.equal(chartName(changeling()),'Motley chart');
+  for (const edit of [s=>{s.chimerical.pop();},s=>{s.health[0]=3;},s=>{s.attributes.Appearance=8;},s=>{delete s.glamourBoxes;},s=>{s.extraBruised=4;},
+    s=>{s.identity.kith=null;},s=>{s.realms=null;},s=>{s.temporaryBanality='1';}]) {
+    const row=changeling();
+    edit(row.sheet);
+    assert.equal(describeCharacter(row).supported,false,String(edit));
+  }
+  assert.equal(describeCharacter({edition_id:'changeling-the-dreaming-2e',sheet:{}}).name,'Unnamed changeling');
+  assert.equal(canReward(changeling(),['mage-ascension-2e','werewolf-the-apocalypse-2e']),false);
+  assert.equal(canReward(changeling(),['changeling-the-dreaming-2e']),true);
+});
+
 test('every edition has its names, its page and its database update',()=>{
   const source=readFileSync(new URL('../screens/CharacterSheetView.jsx',import.meta.url),'utf8');
   for (const [id,e] of Object.entries(editions)) {
@@ -124,7 +144,7 @@ test('every edition has its names, its page and its database update',()=>{
     if (id!=='mage-ascension-unconfirmed') assert.ok(source.includes("'"+id+"':"),id+' has a page');
     if (e.reward) assert.match(e.update,/^\d{3}$/);
   }
-  assert.equal(rewardNames,'Second Edition, Mummy and Werewolf');
+  assert.equal(rewardNames,'Second Edition, Mummy, Werewolf and Changeling');
 });
 
 test('the character list names what matters in each edition',()=>{
@@ -133,6 +153,7 @@ test('the character list names what matters in each edition',()=>{
   assert.deepEqual(line(undefined,{arete:[true,true,false]}),['—','ARETE\u00a02']);
   assert.deepEqual(line('mummy-the-resurrection',{identity:{amenti:'Sefekhi'},balance:4}),['Sefekhi','BALANCE\u00a04']);
   assert.deepEqual(line('werewolf-the-apocalypse-2e',{identity:{tribe:''},rank:2}),['—','RANK\u00a02']);
+  assert.deepEqual(line('changeling-the-dreaming-2e',{identity:{kith:'Pooka',seeming:'Grump'},glamour:3}),['Pooka Grump','GLAMOUR\u00a03']);
 });
 
 test('an edition that waits for its database update is named with that update',()=>{

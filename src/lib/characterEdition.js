@@ -59,6 +59,14 @@ function werewolf(sheet) {
     track(sheet.health, 7, 3);
 }
 
+// A kith can lift an Attribute to seven. Both kinds of health hold up to three extra levels.
+function changeling(sheet) {
+  return named(sheet, 'kith', 'seeming') && ['banality', 'temporaryBanality'].every(k => within(sheet[k], 10)) &&
+    ['glamour', 'willpower'].every(k => within(sheet[k], 10) && track(sheet[k + 'Boxes'], 10, 2)) &&
+    ratings(sheet.attributes, 7) && ratings(sheet.abilities, 5) && ratings(sheet.realms, 5) &&
+    within(sheet.extraBruised, 3) && ['health', 'chimerical'].every(k => track(sheet[k], 10, 2));
+}
+
 const mage = {
   unnamed: 'Unnamed Mage', chart: 'Cabal chart',
   group: s => s.identity?.tradition,
@@ -73,6 +81,8 @@ export const editions = {
     group: s => s.identity.amenti, rating: ['Balance', s => s.balance], reward: 'Mummy', update: '023' },
   'werewolf-the-apocalypse-2e': { label: 'Werewolf · The Apocalypse, 2nd Edition', check: werewolf, unnamed: 'Unnamed werewolf', chart: 'Pack chart',
     group: s => s.identity.tribe, rating: ['Rank', s => s.rank], reward: 'Werewolf', update: '027' },
+  'changeling-the-dreaming-2e': { label: 'Changeling · The Dreaming, 2nd Edition', check: changeling, unnamed: 'Unnamed changeling', chart: 'Motley chart',
+    group: s => [s.identity.kith, s.identity.seeming].filter(Boolean).join(' '), rating: ['Glamour', s => s.glamour], reward: 'Changeling', update: '030' },
   [currentProfile]: { ...mage, label: 'Mage · edition unconfirmed', check: compatible },
 };
 const editionOf = id => Object.hasOwn(editions, id) ? editions[id] : mage;
@@ -85,7 +95,7 @@ export function characterSummary(row) {
 }
 
 const rewarded = Object.entries(editions).filter(([, e]) => e.reward);
-// "Second Edition, Mummy and Werewolf"
+// "Second Edition, Mummy, Werewolf and Changeling"
 export const rewardNames = rewarded.map(([, e]) => e.reward).join(', ').replace(/, ([^,]*)$/, ' and $1');
 // Characters that could be rewarded, if the database knew their edition.
 export const waitingEditions = (rows, allowed) => rewarded.filter(([id]) => !allowed.includes(id) && rows.some(r => canReward(r, [id])))
