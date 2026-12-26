@@ -1,18 +1,24 @@
-// The DM's changes to a player's Cabal chart. They show at once, wait in cabal_edits
-// until the player's app takes them in, and come back as part of the shared sheet.
+// The DM's changes to a player's Cabal chart, and to health and other tracks. They show at
+// once, wait in cabal_edits or sheet_edits until the player's app takes them in, and come
+// back as part of the shared sheet.
 import { lootMissing } from './loot.js';
 import { applyPatch, diffChart, isEmptyPatch, joinPatches } from '../cabal/cabal.js';
+import { applyToValues, diffValues, isEmptyChange, joinChanges, readTracks } from '../tracks/tracks.js';
 
-const none = { members: {}, links: {} };
-export const chartOf = sheet => applyPatch(sheet?.page4?.cabal, none);
+export const chartOf = sheet => applyPatch(sheet?.page4?.cabal, { members: {}, links: {} });
+// How to read a sheet, and how to apply, compare and join changes to what was read.
+const charts = { read: chartOf, apply: applyPatch, diff: diffChart, join: joinPatches, isEmpty: isEmptyPatch, none: { members: {}, links: {} } };
+export const trackKind = edition => ({ read: sheet => readTracks(edition, sheet), apply: applyToValues, diff: diffValues,
+  join: joinChanges, isEmpty: isEmptyChange, none: {} });
 
 // store: { list(), add(patch) }, both resolving to { data, error } as Supabase does.
-export function createCabalEditor(store, sheet, notify, { pause = 600, retry = 5000, poll = 15000, settle = 20000 } = {}) {
-  let shared = chartOf(sheet), waiting = [], leaving = [], sending = null, unsent = none;
+export function createCabalEditor(store, sheet, notify, { pause = 600, retry = 5000, poll = 15000, settle = 20000, kind = charts } = {}) {
+  const { read, apply, diff, join, isEmpty, none } = kind;
+  let shared = read(sheet), waiting = [], leaving = [], sending = null, unsent = none;
   let error = null, ready = false, stopped = false, tries = 0, sendTimer, pollTimer, turn = 0;
-  const chart = () => [...leaving, ...waiting.map(e => e.patch), sending || none, unsent].reduce(applyPatch, shared);
+  const chart = () => [...leaving, ...waiting.map(e => e.patch), sending || none, unsent].reduce(apply, shared);
   const report = () => { if (!stopped) notify(); };
-  const pending = () => !!sending || !isEmptyPatch(unsent);
+  const pending = () => !!sending || !isEmpty(unsent);
 
   // fresh: the shared sheet was read after these changes left the waiting list, so it holds them.
   async function load(fresh) {
@@ -39,7 +45,7 @@ export function createCabalEditor(store, sheet, notify, { pause = 600, retry = 5
 
   async function send() {
     clearTimeout(sendTimer);
-    if (sending || isEmptyPatch(unsent)) return;
+    if (sending || isEmpty(unsent)) return;
     sending = unsent;
     unsent = none;
     const patch = sending;
@@ -48,7 +54,7 @@ export function createCabalEditor(store, sheet, notify, { pause = 600, retry = 5
     sending = null;
     if (result.error) {
       error = result.error;
-      unsent = joinPatches(patch, unsent);
+      unsent = join(patch, unsent);
       // Leaving the chart gives a bad connection a few more minutes.
       if (!stopped || ++tries < 60) sendTimer = setTimeout(send, retry);
     } else {
@@ -56,7 +62,7 @@ export function createCabalEditor(store, sheet, notify, { pause = 600, retry = 5
       waiting = [...waiting, { id: result.data.id, patch }];
       clearTimeout(pollTimer);
       if (!stopped) pollTimer = setTimeout(load, poll);
-      if (!isEmptyPatch(unsent)) void send();
+      if (!isEmpty(unsent)) void send();
     }
     report();
   }
@@ -68,16 +74,16 @@ export function createCabalEditor(store, sheet, notify, { pause = 600, retry = 5
     // Returns false while changes cannot be kept.
     change(fn) {
       if (!ready) return false;
-      const before = chart(), patch = diffChart(before, fn(before));
-      if (isEmptyPatch(patch)) return true;
-      unsent = joinPatches(unsent, patch);
+      const before = chart(), patch = diff(before, fn(before));
+      if (isEmpty(patch)) return true;
+      unsent = join(unsent, patch);
       clearTimeout(sendTimer);
       sendTimer = setTimeout(send, pause);
       report();
       return true;
     },
     // A newer copy of the player's sheet.
-    receive(next) { shared = chartOf(next); void load(true); report(); },
+    receive(next) { shared = read(next); void load(true); report(); },
     flush: send,
     stop() { void send(); stopped = true; clearTimeout(pollTimer); },
   };
@@ -94,12 +100,12 @@ export async function readAll(query, size = 1000) {
   }
 }
 
-export const cabalStore = (client, character) => ({
-  list: () => readAll(() => client.from('cabal_edits').select('id,patch')
+export const cabalStore = (client, character, table = 'cabal_edits') => ({
+  list: () => readAll(() => client.from(table).select('id,patch')
     .eq('character_id', character.id).eq('source_id', character.source_char_id || '').order('id')),
-  add: patch => client.from('cabal_edits').insert({ session_id: character.session_id, character_id: character.id,
+  add: patch => client.from(table).insert({ session_id: character.session_id, character_id: character.id,
     player_id: character.player_id, source_id: character.source_char_id, patch }).select('id').single(),
 });
 
-export const cabalError = error => lootMissing(error) ? 'Changing charts needs database update 022. Until then you can only look.'
+export const cabalError = (error, missing = 'Changing charts needs database update 022. Until then you can only look.') => lootMissing(error) ? missing
   : error.code ? 'Not saved: ' + error.message : 'Not saved yet. No connection, trying again.';
