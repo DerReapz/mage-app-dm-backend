@@ -73,3 +73,23 @@ test('a note that cannot be read is never overwritten', async () => {
   assert.equal(note.text(), 'Keep');
   note.stop();
 });
+
+test('a new note can be written without a connection', async () => {
+  const db = server(); db.offline = true;
+  const note = createNote(db, { userId: 'dm', sessionId: 's', subject: 'n' }, () => {}, { storage: disk(), pause: 1, retry: 2, fresh: true });
+  note.edit('Idea'); await wait();
+  assert.equal(note.state().saved, false);
+  db.offline = false; await wait(30);
+  assert.deepEqual([db.row.content, note.state().saved], ['Idea', true]);
+  note.stop();
+});
+
+test('reading again while typing does not bring back the older text', async () => {
+  const db = server({ content: 'Old', revision: 1 }), note = open(db); await wait();
+  const from = db.from; let release;
+  db.from = () => { const q = from(), then = q.then; q.then = (done) => { const row = { ...db.row }; release = () => done({ data: row, error: null }); return then(() => {}); }; db.from = from; return q; };
+  note.refresh(); await wait(); note.edit('New'); await wait(); assert.equal(db.row.content, 'New');
+  release(); await wait();
+  assert.equal(note.text(), 'New');
+  note.stop();
+});

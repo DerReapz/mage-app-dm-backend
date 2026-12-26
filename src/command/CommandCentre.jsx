@@ -21,7 +21,7 @@ const wide = window.matchMedia('(min-width: 900px)');
 let last = {};
 
 // The DM's main screen: every player at a glance, with the one chosen beside them.
-export default function CommandCentre({ session, rows, loading, refresh, bar }) {
+export default function CommandCentre({ session, rows, loading, refresh, bar, notebook }) {
   const G = useTheme();
   const [chosen, setChosen] = useState(last.session === session.id ? last.chosen : null);
   const [section, setSection] = useState(last.session === session.id ? last.section : 'quick');
@@ -95,8 +95,8 @@ export default function CommandCentre({ session, rows, loading, refresh, bar }) 
         {view === 'map' && (!player ? <RelationsPanel sessionId={session.id} rows={rows} onOpenChart={(p) => go(p.id, 'map')} />
           : supported ? <><h2>{chartName(player)}</h2><ChartEditor key={player.id} character={player} sessionId={session.id} /></>
           : <p className="cc-note">This sheet can only be looked at.</p>)}
-        {view === 'notes' && <Notes key={player ? player.source_char_id || player.id : ''} userId={session.dm_id} sessionId={session.id}
-          subject={player ? player.source_char_id || player.id : ''} label={player ? `Your notes on ${describeCharacter(player).name}` : 'Your notes on this chronicle'} />}
+        {view === 'notes' && notebook.book && <Notes key={player ? player.id : ''} book={notebook.book} email={notebook.email} players={players} loading={loading}
+          subject={player ? player.source_char_id || player.id : undefined} />}
       </main>
     </div>
     <label className="cc-home"><input type="checkbox" checked={home} onChange={(e) => {
