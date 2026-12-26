@@ -8,9 +8,11 @@ import RewardsPanel from '../components/RewardsPanel.jsx';
 import { useTabs } from '../lib/backButton.js';
 import StoryLogPanel from '../components/StoryLogPanel.jsx';
 import DiceLogPanel from '../dice/DiceLogPanel.jsx';
+import CommandCentre from '../command/CommandCentre.jsx';
 import BattlemapPanel from '../components/BattlemapPanel.jsx';
 
 const TABS = [
+  { id: 'command',   label: 'Command',    icon: '◈' },
   { id: 'chars',     label: 'Characters', icon: '⬟' },
   { id: 'rewards', label: 'Rewards', icon: '✦' },
   { id: 'chronicle', label: 'Chronicle',  icon: '✒' },
@@ -20,9 +22,8 @@ const TABS = [
 
 // Tabs share a wide screen evenly. When they do not fit, because the screen is
 // small or the text is large, the bar scrolls sideways, as in the player app.
-function TabBar({ active, previous, onChange }) {
+function TabBar({ bar, active, previous, onChange }) {
   const G = useTheme();
-  const bar = useRef(null);
   useEffect(() => {
     bar.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [active]);
@@ -59,7 +60,9 @@ function TabBar({ active, previous, onChange }) {
   );
 }
 
+// Coming back from a sheet returns to the same tab. A chronicle opens on the command centre.
 const LAST_TAB_PREFIX = 'mage_dm_session_tab_';
+export const startAtCommand = (sessionId) => localStorage.removeItem(LAST_TAB_PREFIX + sessionId);
 
 export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpenChart }) {
   const G = useTheme();
@@ -67,8 +70,9 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
   const [loading, setLoading] = useState(true);
   const [toast,   setToast]   = useState('');
   const [tab, setTab, previousTab] = useTabs(
-    () => localStorage.getItem(LAST_TAB_PREFIX + session.id) || 'chars',
+    () => localStorage.getItem(LAST_TAB_PREFIX + session.id) || 'command',
   );
+  const bar = useRef(null);
 
   const toast2 = (m, ms = 3000) => { setToast(m); setTimeout(() => setToast(''), ms); };
 
@@ -114,7 +118,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
         onBack={onBack}
       />
 
-      <TabBar active={tab} previous={previousTab} onChange={selectTab} />
+      <TabBar bar={bar} active={tab} previous={previousTab} onChange={selectTab} />
 
       {/* Tab body. Chronicle stays mounted (display:none) so realtime subscription
           and debounced saves survive a tab switch. */}
@@ -173,6 +177,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
         <BattlemapPanel sessionId={session.id} />
       </div>
 
+      {tab === 'command' && <CommandCentre key={session.id} session={session} rows={rows} loading={loading} refresh={load} bar={bar} />}
       {tab === 'dice' && <div style={{ padding: '14px 16px 0' }}><DiceLogPanel sessionId={session.id} dmId={session.dm_id}
         empty="No rolls yet. Your rolls show here, and those of players on the sheet they share with this chronicle." /></div>}
       {tab === 'rewards' && <RewardsPanel key={session.id} session={session} rows={rows} loading={loading} refresh={load}/>}
