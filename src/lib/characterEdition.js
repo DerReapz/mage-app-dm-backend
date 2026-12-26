@@ -31,44 +31,75 @@ function compatible(sheet) {
       .every(field => scalar(sheet[field]));
 }
 
+// The parts of a sheet that a page for its edition needs. Anything else falls back to the
+// read-only data, so a damaged sheet can never break the dashboard.
+const within = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
+const track = (v, length, max) => Array.isArray(v) && v.length === length && v.every(n => within(n, max));
+const ratings = (v, max) => object(v) && Object.values(v).every(n => within(n, max));
+const named = (sheet, ...keys) => object(sheet) && object(sheet.identity) &&
+  ['name', ...keys].every(k => typeof sheet.identity[k] === 'string');
+
 function secondEdition(sheet) {
-  const valid = (v,max) => Number.isInteger(v) && v>=0 && v<=max;
-  return object(sheet) && object(sheet.identity) && typeof sheet.identity.name==='string' &&
-    typeof sheet.identity.tradition==='string' && valid(sheet.arete,10) &&
-    ['attributes','abilities','spheres'].every(k=>object(sheet[k]) && Object.values(sheet[k]).every(n=>valid(n,5))) &&
-    Array.isArray(sheet.health) && sheet.health.length===7 && sheet.health.every(n=>valid(n,2)) &&
-    Array.isArray(sheet.willBoxes) && sheet.willBoxes.length===10 && sheet.willBoxes.every(n=>valid(n,2));
+  return named(sheet, 'tradition') && within(sheet.arete, 10) &&
+    ['attributes', 'abilities', 'spheres'].every(k => ratings(sheet[k], 5)) &&
+    track(sheet.health, 7, 2) && track(sheet.willBoxes, 10, 2);
 }
 
 // Health runs from bashing to aggravated, and Balance above five lifts the Attributes.
 function mummy(sheet) {
-  const valid = (v,max) => Number.isInteger(v) && v>=0 && v<=max;
-  const list = (v,length,max) => Array.isArray(v) && v.length===length && v.every(n=>valid(n,max));
-  return object(sheet) && object(sheet.identity) && typeof sheet.identity.name==='string' &&
-    typeof sheet.identity.amenti==='string' && ['balance','willpower','sekhem'].every(k=>valid(sheet[k],10)) &&
-    [['attributes',10],['abilities',5],['hekau',5]].every(([k,max])=>object(sheet[k]) && Object.values(sheet[k]).every(n=>valid(n,max))) &&
-    list(sheet.health,12,3) && list(sheet.willBoxes,10,2) && list(sheet.sekhemBoxes,10,2);
+  return named(sheet, 'amenti') && ['balance', 'willpower', 'sekhem'].every(k => within(sheet[k], 10)) &&
+    ratings(sheet.attributes, 10) && ratings(sheet.abilities, 5) && ratings(sheet.hekau, 5) &&
+    track(sheet.health, 12, 3) && track(sheet.willBoxes, 10, 2) && track(sheet.sekhemBoxes, 10, 2);
 }
 
 function werewolf(sheet) {
-  const valid = (v,max) => Number.isInteger(v) && v>=0 && v<=max;
-  const list = (v,length,max) => Array.isArray(v) && v.length===length && v.every(n=>valid(n,max));
-  return object(sheet) && object(sheet.identity) && ['name','tribe'].every(k=>typeof sheet.identity[k]==='string') &&
-    valid(sheet.rank,5) && ['rage','gnosis','willpower'].every(k=>valid(sheet[k],10) && list(sheet[k+'Boxes'],10,2)) &&
-    [['attributes',5],['abilities',5],['renown',10],['temporary',10]].every(([k,max])=>object(sheet[k]) && Object.values(sheet[k]).every(n=>valid(n,max))) &&
-    list(sheet.health,7,3);
+  return named(sheet, 'tribe') && within(sheet.rank, 5) &&
+    ['rage', 'gnosis', 'willpower'].every(k => within(sheet[k], 10) && track(sheet[k + 'Boxes'], 10, 2)) &&
+    ratings(sheet.attributes, 5) && ratings(sheet.abilities, 5) && ratings(sheet.renown, 10) && ratings(sheet.temporary, 10) &&
+    track(sheet.health, 7, 3);
 }
 
-const editions = {
-  'mage-ascension-2e': ['Mage · 2nd Edition', secondEdition],
-  'mummy-the-resurrection': ['Mummy · The Resurrection', mummy],
-  'werewolf-the-apocalypse-2e': ['Werewolf · The Apocalypse, 2nd Edition', werewolf],
-  [currentProfile]: ['Mage · edition unconfirmed', compatible],
-};
+// A kith can lift an Attribute to seven. Both kinds of health hold up to three extra levels.
+function changeling(sheet) {
+  return named(sheet, 'kith', 'seeming') && ['banality', 'temporaryBanality'].every(k => within(sheet[k], 10)) &&
+    ['glamour', 'willpower'].every(k => within(sheet[k], 10) && track(sheet[k + 'Boxes'], 10, 2)) &&
+    ratings(sheet.attributes, 7) && ratings(sheet.abilities, 5) && ratings(sheet.realms, 5) &&
+    within(sheet.extraBruised, 3) && ['health', 'chimerical'].every(k => track(sheet[k], 10, 2));
+}
 
-const unnamed = new Map([['mummy-the-resurrection', 'Unnamed mummy'], ['werewolf-the-apocalypse-2e', 'Unnamed werewolf']]);
-const charts = new Map([['mummy-the-resurrection', 'Group chart'], ['werewolf-the-apocalypse-2e', 'Pack chart']]);
-export const chartName = row => charts.get(row.edition_id) || 'Cabal chart';
+const mage = {
+  unnamed: 'Unnamed Mage', chart: 'Cabal chart',
+  group: s => s.identity?.tradition,
+  rating: ['Arete', s => Number.isInteger(s.arete) ? s.arete : (s.arete || []).filter(Boolean).length],
+};
+// One entry for each edition. `check` decides if its page can show a sheet, `group` and
+// `rating` fill the character list, `reward` names it on the Rewards tab, and `update` is the
+// database update that allows rewards. Its page is in screens/CharacterSheetView.jsx.
+export const editions = {
+  'mage-ascension-2e': { ...mage, label: 'Mage · 2nd Edition', check: secondEdition, reward: 'Second Edition', update: '017' },
+  'mummy-the-resurrection': { label: 'Mummy · The Resurrection', check: mummy, unnamed: 'Unnamed mummy', chart: 'Group chart',
+    group: s => s.identity.amenti, rating: ['Balance', s => s.balance], reward: 'Mummy', update: '023' },
+  'werewolf-the-apocalypse-2e': { label: 'Werewolf · The Apocalypse, 2nd Edition', check: werewolf, unnamed: 'Unnamed werewolf', chart: 'Pack chart',
+    group: s => s.identity.tribe, rating: ['Rank', s => s.rank], reward: 'Werewolf', update: '027' },
+  'changeling-the-dreaming-2e': { label: 'Changeling · The Dreaming, 2nd Edition', check: changeling, unnamed: 'Unnamed changeling', chart: 'Motley chart',
+    group: s => [s.identity.kith, s.identity.seeming].filter(Boolean).join(' '), rating: ['Glamour', s => s.glamour], reward: 'Changeling', update: '030' },
+  [currentProfile]: { ...mage, label: 'Mage · edition unconfirmed', check: compatible },
+};
+const editionOf = id => Object.hasOwn(editions, id) ? editions[id] : mage;
+export const chartName = row => editionOf(row.edition_id).chart;
+
+// The two lines under a name in the character list. Only for a sheet that can be shown.
+export function characterSummary(row) {
+  const { group, rating: [label, value] } = editionOf(row.edition_id);
+  return { group: group(row.sheet) || '—', rating: label.toUpperCase() + '\u00a0' + value(row.sheet) };
+}
+
+const rewarded = Object.entries(editions).filter(([, e]) => e.reward);
+// "Second Edition, Mummy, Werewolf and Changeling"
+export const rewardNames = rewarded.map(([, e]) => e.reward).join(', ').replace(/, ([^,]*)$/, ' and $1');
+// Characters that could be rewarded, if the database knew their edition.
+export const waitingEditions = (rows, allowed) => rewarded.filter(([id]) => !allowed.includes(id) && rows.some(r => canReward(r, [id])))
+  .map(([id, e]) => ({ id, name: e.reward, update: e.update }));
 
 // Which editions the database lets a DM reward. Before update 023 it cannot say, and only
 // 2nd Edition works. A failed check answers null, so that it can be made again.
@@ -85,9 +116,11 @@ export function describeCharacter(row) {
   const id = typeof row.edition_id === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(row.edition_id)
     ? row.edition_id : currentProfile;
   const version = Number.isSafeInteger(row.schema_version) && row.schema_version >= 1 ? row.schema_version : 1;
-  const [label, check] = Object.hasOwn(editions, id) ? editions[id] : [id];
+  const { label = id, check, unnamed } = editionOf(id);
   const supported = version === 1 && !!check && check(row.sheet);
-  const name = (supported && row.sheet.identity?.name) || row.name || unnamed.get(id) || 'Unnamed Mage';
+  // The player app calls every shared character without a name an Unnamed Mage.
+  const shared = row.name === mage.unnamed ? '' : row.name;
+  const name = (supported && row.sheet.identity?.name) || shared || unnamed;
   return { id, version, name, supported, label: label + ' · schema ' + version };
 }
 
