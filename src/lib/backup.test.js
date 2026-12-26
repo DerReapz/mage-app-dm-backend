@@ -25,6 +25,7 @@ const chronicle = () => ({
   battlemap_strokes: [{ id: 'z1', battlemap_id: 'm1', color: '#fff', points: [[0, 0], [1, 1]], created_at: day(1) }],
   battlemap_library: [{ id: 'b1', session_id: S, name: 'Tavern', url: url('library/1.png'), created_at: day(1) }, { id: 'b2', session_id: S, name: 'tavern', url: url('library/2.png'), created_at: day(2) }],
   dm_notes: [{ id: 'n1', session_id: S, subject: '', content: 'The traitor is Mara', created_at: day(1) }],
+  dm_note_tree: [{ id: 'o1', session_id: S, subject: 'folder:1', kind: 'folder', title: 'Session 0', created_at: day(1) }],
   satellite_strokes: [{ id: 'i1', session_id: S, created_by: 'ada', thickness: 4, zoom: 15, points: [[41.8, -87.6], [41.9, -87.7]], created_at: day(1) }],
 });
 
@@ -75,6 +76,7 @@ test('a backup holds everything that belongs to the chronicle, and nothing else'
   assert.deepEqual([json.battlemaps[0].tokens[0].label, json.battlemaps[0].strokes[0].points.length], ['Mara', 2]);
   assert.equal(json.satellite_strokes[0].points.length, 2);
   assert.equal(json.dm_notes[0].content, 'The traitor is Mara');
+  assert.equal(json.dm_note_tree[0].title, 'Session 0');
   assert.deepEqual(json.missing_pictures, []);
 });
 

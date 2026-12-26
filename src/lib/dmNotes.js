@@ -1,11 +1,13 @@
 // The DM's own notes, one text for the chronicle and one for each character. Typed text is
 // kept on this device until it is online. If another device saved in between, both stay.
+// `fresh` is for a note just made on this device, which can be written before there is a connection.
 import { lootMissing } from './loot.js';
 
+export const noteKey = (userId, sessionId, subject = '') => `mage_dm_note:${userId}:${sessionId}:${subject}`;
 const SPLIT = '\n\n— Also written on another device —\n\n';
 
-export function createNote(client, { userId, sessionId, subject }, notify, { storage = localStorage, pause = 800, retry = 5000 } = {}) {
-  const key = `mage_dm_note:${userId}:${sessionId}:${subject}`;
+export function createNote(client, { userId, sessionId, subject }, notify, { storage = localStorage, pause = 800, retry = 5000, fresh = false } = {}) {
+  const key = noteKey(userId, sessionId, subject);
   let base = null; // the row this text started from: { content, revision }, revision 0 if there is none yet
   let text = '', error = null, saving = null, stopped = false, timer;
   const dirty = () => !!base && text !== base.content;
@@ -30,7 +32,9 @@ export function createNote(client, { userId, sessionId, subject }, notify, { sto
   async function load() {
     clearTimeout(timer);
     try {
-      const row = await read();
+      let row = await read();
+      // A save that finished while this was being read is newer.
+      if (base && row.revision < base.revision) row = base;
       const mine = base ? (dirty() ? { text, revision: base.revision } : null) : draft();
       if (!mine) { base = row; text = row.content; }
       else if (mine.revision === row.revision) { base = row; text = mine.text; }
@@ -70,6 +74,7 @@ export function createNote(client, { userId, sessionId, subject }, notify, { sto
     return undefined;
   }
 
+  if (fresh) { base = { content: '', revision: 0 }; text = draft()?.text ?? ''; }
   void load();
   return {
     text: () => text,

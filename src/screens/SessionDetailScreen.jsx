@@ -9,6 +9,7 @@ import { useTabs } from '../lib/backButton.js';
 import StoryLogPanel from '../components/StoryLogPanel.jsx';
 import DiceLogPanel from '../dice/DiceLogPanel.jsx';
 import CommandCentre from '../command/CommandCentre.jsx';
+import { useNotebook } from '../command/useNotebook.js';
 import BattlemapPanel from '../components/BattlemapPanel.jsx';
 
 const TABS = [
@@ -73,6 +74,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
     () => localStorage.getItem(LAST_TAB_PREFIX + session.id) || 'command',
   );
   const bar = useRef(null);
+  const notebook = useNotebook(session);
 
   const toast2 = (m, ms = 3000) => { setToast(m); setTimeout(() => setToast(''), ms); };
 
@@ -177,7 +179,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
         <BattlemapPanel sessionId={session.id} />
       </div>
 
-      {tab === 'command' && <CommandCentre key={session.id} session={session} rows={rows} loading={loading} refresh={load} bar={bar} />}
+      {tab === 'command' && <CommandCentre key={session.id} session={session} rows={rows} loading={loading} refresh={load} bar={bar} notebook={notebook} />}
       {tab === 'dice' && <div style={{ padding: '14px 16px 0' }}><DiceLogPanel sessionId={session.id} dmId={session.dm_id}
         empty="No rolls yet. Your rolls show here, and those of players on the sheet they share with this chronicle." /></div>}
       {tab === 'rewards' && <RewardsPanel key={session.id} session={session} rows={rows} loading={loading} refresh={load}/>}
