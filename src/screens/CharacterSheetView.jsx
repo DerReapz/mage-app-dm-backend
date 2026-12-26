@@ -1,11 +1,18 @@
 import MummyView from './MummyView.jsx';
 import WerewolfView from './WerewolfView.jsx';
 import SecondEditionView from './SecondEditionView.jsx';
-import { describeCharacter, narrativeFields } from '../lib/characterEdition.js';
+import { describeCharacter, editions, narrativeFields } from '../lib/characterEdition.js';
 import { useMemo } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { mergeSheet } from '../data/defaultSheet.js';
 import { Card, Header, Label } from '../components/SharedUI.jsx';
+
+// The page of each edition with a sheet of its own. The older Mage profile uses the one below.
+const views = {
+  'mage-ascension-2e': SecondEditionView,
+  'mummy-the-resurrection': MummyView,
+  'werewolf-the-apocalypse-2e': WerewolfView,
+};
 
 function Track({ values, kind }) {
   const G = useTheme();
@@ -63,14 +70,10 @@ function Section({ title, children }) {
 
 export default function CharacterSheetView({ character, onBack }) {
   const G = useTheme();
-  const { supported, label, name } = describeCharacter(character);
-  const second = supported && character.edition_id === 'mage-ascension-2e';
-  const mummy = supported && character.edition_id === 'mummy-the-resurrection';
-  const werewolf = supported && character.edition_id === 'werewolf-the-apocalypse-2e';
-  const sheet = useMemo(() => supported && !second && !mummy && !werewolf ? mergeSheet(character.sheet) : null, [character.sheet, supported, second, mummy, werewolf]);
-  if (mummy) return <MummyView sheet={character.sheet} name={name} onBack={onBack}/>;
-  if (werewolf) return <WerewolfView sheet={character.sheet} name={name} onBack={onBack}/>;
-  if (second) return <SecondEditionView sheet={character.sheet} name={name} onBack={onBack}/>;
+  const { id, supported, label, name } = describeCharacter(character);
+  const View = supported && Object.hasOwn(views, id) ? views[id] : null;
+  const sheet = useMemo(() => supported && !View ? mergeSheet(character.sheet) : null, [character.sheet, supported, View]);
+  if (View) return <View sheet={character.sheet} name={name} subtitle={editions[id].label} onBack={onBack}/>;
   if (!supported) return (
     <div style={{ minHeight: '100dvh', background: G.bg, color: G.text }}>
       <Header title={name} subtitle={label} onBack={onBack} />
@@ -82,24 +85,24 @@ export default function CharacterSheetView({ character, onBack }) {
     </div>
   );
 
-  const id = sheet.identity || {};
+  const identity = sheet.identity || {};
   const narrative = narrativeFields(sheet);
 
   return (
     <div style={{ minHeight: '100dvh', background: G.bg, paddingBottom: 40 }}>
       <Header
-        title={id.name || character.name || 'Unnamed Mage'}
-        subtitle={[label, id.tradition, id.concept].filter(Boolean).join(' · ') || '—'}
+        title={identity.name || character.name || 'Unnamed Mage'}
+        subtitle={[label, identity.tradition, identity.concept].filter(Boolean).join(' · ') || '—'}
         onBack={onBack}
       />
 
       <div style={{ padding: '14px 16px 0' }}>
         <Section title="Identity">
           {['chronicle','ambition','desire','avatar','paradigm','tutor'].map((k) => (
-            id[k] ? (
+            identity[k] ? (
               <div key={k} style={{ marginBottom: 6 }}>
                 <div style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: G.muted, textTransform: 'uppercase' }}>{k}</div>
-                <div style={{ fontFamily: 'EB Garamond,serif', fontSize: 13, color: G.text }}>{id[k]}</div>
+                <div style={{ fontFamily: 'EB Garamond,serif', fontSize: 13, color: G.text }}>{identity[k]}</div>
               </div>
             ) : null
           ))}

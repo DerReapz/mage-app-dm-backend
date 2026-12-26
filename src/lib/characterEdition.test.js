@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canReward, chartName, describeCharacter, narrativeFields, rewardEditions, sessionCharacters } from './characterEdition.js';
+import { readFileSync } from 'node:fs';
+import { canReward, characterSummary, chartName, describeCharacter, editions, narrativeFields, rewardEditions, rewardNames, sessionCharacters, waitingEditions } from './characterEdition.js';
 
 const row = { name: 'Test', sheet: { identity: { name: 'Ada' }, arete: [true] } };
 test('legacy sheets use the unconfirmed profile, never a named publication edition', () => {
@@ -112,4 +113,32 @@ test('Werewolf sheets show with their own tracks and wait for their database upd
   assert.equal(describeCharacter({edition_id:'werewolf-the-apocalypse-2e',sheet:{}}).name,'Unnamed werewolf');
   assert.equal(canReward(werewolf(),['mage-ascension-2e','mummy-the-resurrection']),false);
   assert.equal(canReward(werewolf(),['werewolf-the-apocalypse-2e']),true);
+});
+
+test('every edition has its names, its page and its database update',()=>{
+  const source=readFileSync(new URL('../screens/CharacterSheetView.jsx',import.meta.url),'utf8');
+  for (const [id,e] of Object.entries(editions)) {
+    for (const key of ['label','unnamed','chart']) assert.ok(e[key],id+' '+key);
+    assert.equal(typeof e.check,'function');
+    assert.equal(e.check(undefined),false,id+' refuses a missing sheet');
+    if (id!=='mage-ascension-unconfirmed') assert.ok(source.includes("'"+id+"':"),id+' has a page');
+    if (e.reward) assert.match(e.update,/^\d{3}$/);
+  }
+  assert.equal(rewardNames,'Second Edition, Mummy and Werewolf');
+});
+
+test('the character list names what matters in each edition',()=>{
+  const line=(edition_id,sheet)=>Object.values(characterSummary({edition_id,sheet}));
+  assert.deepEqual(line('mage-ascension-2e',{identity:{tradition:'Verbena'},arete:3}),['Verbena','ARETE\u00a03']);
+  assert.deepEqual(line(undefined,{arete:[true,true,false]}),['—','ARETE\u00a02']);
+  assert.deepEqual(line('mummy-the-resurrection',{identity:{amenti:'Sefekhi'},balance:4}),['Sefekhi','BALANCE\u00a04']);
+  assert.deepEqual(line('werewolf-the-apocalypse-2e',{identity:{tribe:''},rank:2}),['—','RANK\u00a02']);
+});
+
+test('an edition that waits for its database update is named with that update',()=>{
+  const row={edition_id:'mummy-the-resurrection',schema_version:1,source_char_id:'one',sheet:{
+    identity:{name:'Ada',amenti:'Sefekhi'},balance:1,willpower:5,sekhem:1,attributes:{},abilities:{},hekau:{},
+    health:Array(12).fill(0),willBoxes:Array(10).fill(0),sekhemBoxes:Array(10).fill(0)}};
+  assert.deepEqual(waitingEditions([row],['mage-ascension-2e']),[{id:'mummy-the-resurrection',name:'Mummy',update:'023'}]);
+  assert.deepEqual(waitingEditions([row],['mage-ascension-2e','mummy-the-resurrection']),[]);
 });

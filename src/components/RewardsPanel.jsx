@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
-import { canReward, describeCharacter, rewardEditions } from '../lib/characterEdition.js';
+import { canReward, describeCharacter, rewardEditions, rewardNames, waitingEditions } from '../lib/characterEdition.js';
 import { lootError, lootMissing, rewardFields, rewardLabel, watchLoot } from '../lib/loot.js';
 import LootStatus from './LootStatus.jsx';
 import RewardLibrary, { libraryColumns } from './RewardLibrary.jsx';
@@ -40,8 +40,7 @@ export default function RewardsPanel({ session, rows, loading, refresh }) {
   const [tick, invalidate] = useState(0);
   const [editions, setEditions] = useState(['mage-ascension-2e']);
   const recipients = rows.filter(r => canReward(r, editions));
-  const waiting = [['mummy-the-resurrection', 'Mummy', '023'], ['werewolf-the-apocalypse-2e', 'Werewolf', '027']]
-    .filter(([id]) => rows.some(r => canReward(r, [id])) && !editions.includes(id));
+  const waiting = waitingEditions(rows, editions);
   const matches = row => selected.some(s => s.id === row.id && s.source === row.source_char_id);
   const choices = recipients.filter(matches);
   const xp = kind === 'xp';
@@ -174,8 +173,8 @@ export default function RewardsPanel({ session, rows, loading, refresh }) {
         <button style={button} type="button" onClick={()=>select(recipients.map(entry))}>Select all</button>
         <button style={button} type="button" onClick={()=>select([])}>Clear</button>
       </div>
-      <p style={{color:G.textDim}}>Only linked Second Edition, Mummy and Werewolf characters with cloud saves can receive rewards.</p>
-      {waiting.map(([id, label, update]) => <p key={id} role="note">{label} characters need database update {update} before they can receive rewards.</p>)}
+      <p style={{color:G.textDim}}>Only linked {rewardNames} characters with cloud saves can receive rewards.</p>
+      {waiting.map(({ id, name, update }) => <p key={id} role="note">{name} characters need database update {update} before they can receive rewards.</p>)}
       {recipients.map(r=><label key={r.id} style={{...rowStyle,padding:'11px 4px',borderBottom:'1px solid '+G.border}}>
         <input type="checkbox" checked={matches(r)} onChange={e=>select([...selected.filter(s=>s.id!==r.id),...(e.target.checked?[entry(r)]:[])])}/>
         {describeCharacter(r).name} · {r.profiles?.handle || 'Player'}

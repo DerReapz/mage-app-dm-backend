@@ -1,4 +1,4 @@
-import { chartName, describeCharacter, sessionCharacters } from '../lib/characterEdition.js';
+import { characterSummary, chartName, describeCharacter, sessionCharacters } from '../lib/characterEdition.js';
 import { useEffect, useRef, useState } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
@@ -129,10 +129,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
         {rows.map((r) => {
           const { name, supported, label } = describeCharacter(r);
           const s = supported ? r.sheet : {};
-          const mummy = r.edition_id === 'mummy-the-resurrection';
-          const werewolf = r.edition_id === 'werewolf-the-apocalypse-2e';
-          const trad  = (werewolf ? s.identity?.tribe : mummy ? s.identity?.amenti : s.identity?.tradition) || '—';
-          const arete = werewolf ? s.rank : mummy ? s.balance : Number.isInteger(s.arete) ? s.arete : (s.arete || []).filter(Boolean).length;
+          const { group, rating } = supported ? characterSummary(r) : {};
           const dmg   = (s.health || []).filter((v) => v > 0).length;
           const max   = (s.health || []).length || 15;
           const ts    = r.updated_at ? new Date(r.updated_at).toLocaleString() : '';
@@ -147,10 +144,10 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
                 </div>
                 <div style={{ color: G.textDim, overflowWrap: 'anywhere' }}>{label}</div>
                 {supported ? <>
-                <div style={{ fontSize: 13, color: G.textDim, marginTop: 3 }}>{trad}</div>
+                <div style={{ fontSize: 13, color: G.textDim, marginTop: 3 }}>{group}</div>
                 <div style={{ display: 'flex', gap: 14, marginTop: 6, flexWrap: 'wrap' }}>
                   <span style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: G.goldDim }}>
-                    {werewolf ? 'RANK' : mummy ? 'BALANCE' : 'ARETE'}&nbsp;{arete}
+                    {rating}
                   </span>
                   <span style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: dmg > 0 ? G.red : G.goldDim }}>
                     HEALTH&nbsp;{max - dmg}/{max}
