@@ -1,21 +1,21 @@
 // The DM's notes as a tree. Rows are { subject, kind, title, parent, position, removed }, and
-// `parent` is the subject of a folder, or null at the top level.
+// `parent` is the subject of the folder or note it is under, or null at the top level.
 
 const order = (a, b) => a.position - b.position || (a.subject < b.subject ? -1 : 1);
 
-// Rows whose folder is missing or removed come to the top level, and so do folders that two
+// Rows whose parent is missing or removed come to the top level, and so do rows that two
 // devices put into each other, so that nothing is ever out of reach.
 export function arrange(rows) {
   const byId = new Map(rows.filter((r) => !r.removed).map((r) => [r.subject, { ...r, parent: r.parent ?? null, children: [] }]));
-  const folder = (row) => { const up = row.parent === null ? null : byId.get(row.parent); return up?.kind === 'folder' ? up : null; };
+  const above = (row) => (row.parent === null ? null : byId.get(row.parent) || null);
   const loops = (row) => {
     const seen = new Set();
-    for (let up = folder(row); up && !seen.has(up); up = folder(up)) { if (up === row) return true; seen.add(up); }
+    for (let up = above(row); up && !seen.has(up); up = above(up)) { if (up === row) return true; seen.add(up); }
     return false;
   };
   const top = [], looping = new Set([...byId.values()].filter(loops));
   for (const row of byId.values()) {
-    const up = looping.has(row) ? null : folder(row);
+    const up = looping.has(row) ? null : above(row);
     (up ? up.children : top).push(row);
   }
   for (const row of byId.values()) { row.children.sort(order); for (const child of row.children) child.parent = row.subject; }

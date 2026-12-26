@@ -24,7 +24,7 @@ function everyRow(book, players, loading) {
   return [...rows.values()];
 }
 
-// The DM's private notes: a list of notes in folders, and the one that is open beside it.
+// The DM's private notes: a list in which folders and notes can hold others, and the one that is open beside it.
 // On a phone the list slides in over the page. `subject` opens the note on one character.
 export default function Notes({ book, email, players, loading, subject }) {
   const place = book.place();
@@ -60,7 +60,7 @@ export default function Notes({ book, email, players, loading, subject }) {
     if (parent !== null) setOpen(parent, true);
     choose(id); setNaming(id);
   }
-  // What is in a folder stays, one level up.
+  // What is under it stays, one level up.
   function remove() {
     const inside = row.children.map((r) => r.subject);
     let left = tree; const changes = {};
@@ -125,10 +125,10 @@ function Tree({ tree, open, current, choose, setOpen, put }) {
   const held = drag && shown.find((r) => r.subject === drag.subject);
   return <div ref={box} className={`cc-tree${drag ? ' cc-dragging' : ''}`} data-end={drag?.where && drag.target === null ? '' : undefined}>
     {shown.map((r) => {
-      const folder = r.kind === 'folder', on = open.has(r.subject);
-      return <div key={r.subject} className="cc-row" data-row={r.subject} data-folder={folder ? (on ? 'open' : 'closed') : undefined}
+      const folder = r.kind === 'folder', on = open.has(r.subject) && r.children.length > 0;
+      return <div key={r.subject} className="cc-row" data-row={r.subject} data-fold={on ? 'open' : 'closed'}
         data-drop={drag?.target === r.subject ? drag.where : undefined} data-held={drag?.subject === r.subject || undefined} style={{ '--depth': Math.min(r.depth, 8) }}>
-        <button type="button" aria-current={r.subject === current || undefined} title={r.title} onClick={() => { choose(r.subject); if (folder) setOpen(r.subject, true); }}>
+        <button type="button" aria-current={r.subject === current || undefined} title={r.title} onClick={() => { choose(r.subject); if (r.children.length) setOpen(r.subject, true); }}>
           <span aria-hidden="true">{folder ? '▤' : ''}</span>{r.title}</button>
         {r.children.length > 0 && <button type="button" className="cc-fold" data-no-drag="" aria-expanded={on} aria-label={`${on ? 'Close' : 'Open'} ${r.title}`} onClick={() => setOpen(r.subject, !on)}>⌄</button>}
       </div>;
@@ -149,6 +149,11 @@ function Page({ book, row, lines, tree, naming, openList, rename, put, remove })
   const note = book.current(row.subject);
   const { ready, error, saved, saving } = note?.state() || {};
   const path = (r) => { const up = lines.find((l) => l.subject === r.parent); return up ? `${path(up)} / ${r.title}` : r.title; };
+  // Under the row above it, or back out beside the row it is under.
+  const up = lines.find((l) => l.subject === row.parent), siblings = up ? up.children : tree;
+  const above = siblings[siblings.findIndex((s) => s.subject === row.subject) - 1];
+  const next = up && (up.parent === null ? tree : lines.find((l) => l.subject === up.parent).children);
+  const outdent = () => put(row.subject, up.parent, next[next.findIndex((s) => s.subject === up.subject) + 1]?.subject ?? null);
   return <section className="cc-page">
     <div className="cc-page-top">
       <button type="button" className="cc-show" aria-label="Show the list of notes" onClick={openList}>☰</button>
@@ -161,9 +166,11 @@ function Page({ book, row, lines, tree, naming, openList, rename, put, remove })
       : ready ? 'Not saved online yet. Kept on this device, trying again.' : 'No connection. Trying again.')
       : !ready ? 'Opening…' : saving || !saved ? 'Saving…' : 'Saved. Only you can read this.'}</p>
     <div className="cc-page-foot">
-      <label>In folder <select value={row.parent ?? ''} onChange={(e) => put(row.subject, e.target.value || null)}>
-        <option value="">None</option>
-        {lines.filter((l) => l.kind === 'folder' && l.subject !== row.subject && !within(tree, row.subject, l.subject)).map((l) => <option key={l.subject} value={l.subject}>{path(l)}</option>)}
+      <button type="button" disabled={!above} onClick={() => put(row.subject, above.subject)}>Indent →</button>
+      <button type="button" disabled={!up} onClick={outdent}>← Outdent</button>
+      <label>Under <select value={row.parent === null ? '' : `=${row.parent}`} onChange={(e) => put(row.subject, e.target.value ? e.target.value.slice(1) : null)}>
+        <option value="">Nothing (top level)</option>
+        {lines.filter((l) => l.subject !== row.subject && !within(tree, row.subject, l.subject)).map((l) => <option key={l.subject} value={`=${l.subject}`}>{path(l)}</option>)}
       </select></label>
       {remove && <button type="button" onClick={remove}>Delete {row.kind}</button>}
     </div>
