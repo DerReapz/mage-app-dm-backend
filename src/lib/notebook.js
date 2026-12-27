@@ -21,7 +21,7 @@ export function createNotebook(client, of, notify, { storage = localStorage, eve
   const place = kept.place || { open: [], current: '' }; // only for this device
   const notes = new Map(), versions = {}, ask = asking(mine);
   let newer = new Set(); // notes saved or shared here since the list was asked for, so its answer about them is old
-  let written = [], error = null, missing = false, syncedAt = null, busy = null, stopped = false, shown = null, timer;
+  let written = [], error = null, missing = false, syncedAt = null, busy = null, once = false, stopped = false, shown = null, timer;
   const report = () => { if (!stopped) notify(); };
   const keep = () => { try { storage.setItem(of.book, JSON.stringify({ rows, pending, place })); } catch { /* No room. Saving online still goes on. */ } };
   const later = (ms) => { clearTimeout(timer); if (!stopped) timer = setTimeout(sync, ms); };
@@ -95,7 +95,8 @@ export function createNotebook(client, of, notify, { storage = localStorage, eve
   }
 
   function sync() {
-    if (busy) return busy;
+    // What the running one has asked for may have changed since, so another one follows it.
+    if (busy) { once = true; return busy; }
     clearTimeout(timer);
     busy = (async () => {
       let failed = null;
@@ -114,7 +115,8 @@ export function createNotebook(client, of, notify, { storage = localStorage, eve
       busy = null;
       report();
       const open = Object.keys(pending).length || copies && [...copies.rows.values()].some((r) => r.shared_with === undefined);
-      later(error ? (lootMissing(error) ? every : retry) : open && !missing ? pause : every);
+      later(once ? pause : error ? (lootMissing(error) ? every : retry) : open && !missing ? pause : every);
+      once = false;
     });
     report();
     return busy;

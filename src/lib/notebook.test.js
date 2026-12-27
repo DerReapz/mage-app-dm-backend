@@ -64,6 +64,35 @@ test('without a connection it asks only once each time', async () => {
   assert.ok(book.state().error);
 });
 
+// Such as when the connection returns, or when the player has just left a chronicle.
+test('a sync that is asked for while another one is running starts right after it', async () => {
+  const db = server(), copies = store(), book = open(db, disk(), { copies, retry: 60000 });
+  await book.sync();
+  // The running one has already asked who can read the notes, and gets the answer from before.
+  await write(book, 'n', 'Text');
+  await book.share('n', 'c1');
+  const release = hold(db, 'shared_with'), running = book.sync();
+  await wait();
+  db.notes[0].shared_with = null;
+  void book.sync();
+  release();
+  await running;
+  await wait();
+  assert.equal(book.shared('n'), null);
+
+  db.offline = true;
+  const failing = book.sync();
+  void book.sync();
+  await failing;
+  assert.ok(book.state().error);
+  db.offline = false;
+  await wait();
+  assert.equal(book.state().error, null);
+  const asked = db.asked;
+  await wait();
+  assert.equal(db.asked, asked, 'It asks again and again');
+});
+
 test('a note that was opened without a connection is read at the next sync', async () => {
   const db = server(); db.notes.push({ id: 1, subject: 'ana', content: 'Owes Bo', revision: 2 }); db.offline = true;
   const book = open(db, disk(), { note: { pause: 1, retry: 10000 } }), note = book.show('ana'); await wait();
