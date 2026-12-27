@@ -10,6 +10,7 @@ import GroupXp from './GroupXp.jsx';
 import Notes from '../notes/Notes.jsx';
 import QuickCard, { standing } from './QuickCard.jsx';
 import { Details, History } from './PlayerFile.jsx';
+import SharedNotes from './SharedNotes.jsx';
 import { useTracks } from './useTracks.js';
 import './command.css';
 
@@ -89,6 +90,9 @@ export default function CommandCentre({ session, rows, loading, refresh, bar, no
     {quick(players)}
   </>;
 
+  // Below the DM's own note on a player is what that player shares.
+  const shares = ({ subject }) => { const p = players.find((p) => about(p) === subject); return p && <SharedNotes session={session.id} player={p.player_id} />; };
+
   const colours = { '--accent': G.gold, '--ink': G.text, '--base': G.surface, '--card': G.card, '--line': G.border, '--dim': G.textDim, '--page': G.bg, '--bad': '#e0706a' };
   return <div ref={root} className="cc" style={colours}>
     <nav className="cc-strip" aria-label="Players" style={{ top }}>
@@ -109,7 +113,7 @@ export default function CommandCentre({ session, rows, loading, refresh, bar, no
           : supported ? <><h2>{chartName(player)}</h2><ChartEditor key={player.id} character={player} sessionId={session.id} /></>
           : <p className="cc-note">This sheet can only be looked at.</p>)}
         {view === 'notes' && notebook.book && <Notes key={player ? player.id : ''} book={notebook.book} email={notebook.email} words={WORDS} wide={roomForList}
-          always={pages(players)} former={loading ? null : { title: 'Former player', parent: PLAYERS, position: players.length }} subject={player && about(player)} listFirst={!player} />}
+          always={pages(players)} former={loading ? null : { title: 'Former player', parent: PLAYERS, position: players.length }} subject={player && about(player)} listFirst={!player} after={shares} />}
       </main>
     </div>
     <label className="cc-home"><input type="checkbox" checked={home} onChange={(e) => {

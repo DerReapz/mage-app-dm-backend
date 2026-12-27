@@ -70,5 +70,17 @@
 .cc .notes-list { position:fixed; z-index:30; inset:0 auto 0 0; width:min(320px,86vw); padding-top:max(10px,env(safe-area-inset-top)); padding-bottom:max(10px,env(safe-area-inset-bottom)); }
 .cc .notes-shade { position:fixed; z-index:29; inset:0; }
 .cc .notes-wide { display:grid; grid-template-columns:minmax(200px,260px) minmax(0,1fr); gap:14px; align-items:start; }
-.cc .notes-wide .notes-list { position:static; width:auto; height:max(420px,70dvh); padding:10px 0; }
+.cc .notes-wide .notes-list { position:static; z-index:auto; width:auto; height:max(420px,70dvh); padding:10px 0; }
 @media (min-width:700px) and (pointer:fine) { .cc .notes-row > button { min-height:32px; padding-top:2px; padding-bottom:2px; } }
+
+/* What a player lets the DM read, below the DM's own note, which leaves room for it on the screen. */
+.cc .notes-page:has(.cc-shared) textarea { height:28dvh; min-height:150px; }
+.cc-shared { margin-top:24px; }
+.cc-shared details { border-top:1px solid var(--line); }
+.cc-shared summary { display:flex; align-items:center; gap:10px; min-height:44px; cursor:pointer; list-style:none; }
+.cc-shared summary::-webkit-details-marker { display:none; }
+.cc-shared summary::before { content:'⌄'; width:14px; text-align:center; font-size:18px; color:var(--accent); transform:rotate(-90deg); }
+.cc-shared [open] > summary::before { transform:none; }
+.cc-shared summary span { flex:1; min-width:0; }
+.cc-shared time { flex:none; font-size:14px; color:var(--dim); }
+.cc-shared details p { max-width:80ch; margin:0; padding:0 0 18px 24px; line-height:1.5; white-space:pre-wrap; }
