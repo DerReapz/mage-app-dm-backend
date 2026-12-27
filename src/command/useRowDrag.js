@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 
 const HOLD = 350; // on a touch screen, so that a swipe still scrolls the list
-const OPEN = 600; // over a closed folder
+const OPEN = 600; // over a closed row
 
 // Dragging rows of the notes list, by mouse at once and by touch after holding. The rows carry
-// data-row, and data-folder when something can go into them.
+// data-row, and data-fold, which is 'open' while the rows under them are shown.
 // `drop(subject, target, where)` gets 'before', 'after' or 'into', and target null for the end of the list.
 export function useRowDrag(list, { allowed, drop, expand }) {
   const [drag, setDrag] = useState(null); // { subject, x, y, target, where }
@@ -36,15 +36,15 @@ export function useRowDrag(list, { allowed, drop, expand }) {
       const row = [...el.querySelectorAll('[data-row]')].find((r) => { const b = r.getBoundingClientRect(); return p.y >= b.top && p.y < b.bottom; });
       let target = null, where = null;
       if (row) {
-        const box = row.getBoundingClientRect(), at = (p.y - box.top) / box.height, folder = 'folder' in row.dataset;
+        const box = row.getBoundingClientRect(), at = (p.y - box.top) / box.height;
         target = row.dataset.row;
-        where = folder ? (at < 0.25 ? 'before' : at > 0.75 && row.dataset.folder !== 'open' ? 'after' : 'into') : at < 0.5 ? 'before' : 'after';
+        where = at < 0.25 ? 'before' : at > 0.75 && row.dataset.fold !== 'open' ? 'after' : 'into';
       } else {
         const rows = el.querySelectorAll('[data-row]');
         if (rows.length && p.y >= rows[rows.length - 1].getBoundingClientRect().bottom) where = 'after';
       }
       if (where && !calls.current.allowed(p.subject, target, where)) { target = null; where = null; }
-      const over = where === 'into' && row.dataset.folder === 'closed' ? target : null;
+      const over = where === 'into' && row.dataset.fold === 'closed' ? target : null;
       if (over !== p.over) { clearTimeout(p.opening); p.over = over; if (over !== null) p.opening = setTimeout(() => { calls.current.expand(over); }, OPEN); }
       show({ subject: p.subject, x: p.x, y: p.y, target, where });
     };

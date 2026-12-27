@@ -16,6 +16,15 @@ test('a folder dropped into another becomes its sub-folder, with everything in i
   assert.equal(show(now), 's1 .n .s2 s0');
 });
 
+test('a note goes under another note, and further down', () => {
+  const notes = [row('a', null, 0, 'note'), row('b', null, 1, 'note'), row('c', null, 2, 'note')];
+  let now = after(notes, move(arrange(notes), 'b', 'a'));
+  now = after(now, move(arrange(now), 'c', 'b'));
+  assert.equal(show(now), 'a .b ..c');
+  assert.deepEqual(move(arrange(now), 'a', 'c'), {});
+  assert.equal(show(after(now, { a: { removed: true } })), 'b .c');
+});
+
 test('a folder does not go into itself or into its own sub-folder', () => {
   const now = after(rows, move(arrange(rows), 's1', 's0'));
   assert.deepEqual(move(arrange(now), 's0', 's1'), {});
@@ -33,5 +42,4 @@ test('rows keep their order when there is no number left between two of them', (
 test('nothing gets lost when devices disagree', () => {
   assert.equal(show([row('a', 'b', 0), row('b', 'a', 1), row('c', 'a', 0)]), 'a .c b');
   assert.equal(show([row('a', 'gone', 0), { ...row('b', null, 1), removed: true }, row('c', 'b', 2)]), 'a c');
-  assert.equal(show([row('n', null, 0, 'note'), row('a', 'n', 1)]), 'n a');
 });
