@@ -1,8 +1,8 @@
 # Automatic transcripts
 
-Needs migrations 019 to 021, the server function `transcribe` and version 2.4.1 of both apps. The migrations only add to the database, so apps from 2.3.6 on keep working alongside them and after a rollback. Without 021 anyone who makes an account can record on your OpenAI credit. Without 020 everything works as in 2.4.0: lines take longer, more of them get the wrong name, and everyone reads their three lines in every recording. Without 019 the Transcripts screen says so, and everything else works.
+Needs migrations 019 to 021 and 034, the server function `transcribe` and version 2.4.24 of both apps. Apps from 2.3.6 on keep working alongside the migrations and after a rollback. Without 034 Mage DM 2.4.24 does not start a recording and says why. Without 021 anyone who makes an account can record on your OpenAI credit. Without 020 everything works as in 2.4.0: lines take longer, more of them get the wrong name, and everyone reads their three lines in every recording. Without 019 the Transcripts screen says so, and everything else works.
 
-Everyone at the table joins on their own phone. Mage writes down who said what, with the DM as "Storyteller". Recording needs the Android app. A browser can read transcripts.
+Mage asks every player first. Once everyone has accepted, the phones on the table listen, and Mage writes down who said what, with the DM as "Storyteller". Listening needs the Android app. In a browser, players can answer the question and read transcripts.
 
 ## Setting up
 
@@ -10,12 +10,13 @@ You need an OpenAI API account, which is separate from ChatGPT. Speech costs $0.
 
 Do every Supabase step in the project the apps use. Its ID is `ivyhhqtonrakxuttmhed`, the first part of `VITE_SUPABASE_URL` in `.github/workflows/build-apk.yml`. The Supabase links below open that project.
 
-1. **Database.** In the [SQL Editor](https://supabase.com/dashboard/project/ivyhhqtonrakxuttmhed/sql/new), run `migrations/019_transcripts.sql`, `migrations/020_faster_transcripts.sql` and `migrations/021_recording_access.sql`, one after the other. This read-only query then shows `true` three times:
+1. **Database.** In the [SQL Editor](https://supabase.com/dashboard/project/ivyhhqtonrakxuttmhed/sql/new), run `migrations/019_transcripts.sql`, `migrations/020_faster_transcripts.sql`, `migrations/021_recording_access.sql` and `migrations/034_wait_for_everyone.sql`, one after the other. This read-only query then shows `true` four times:
 
    ```sql
    select to_regprocedure('public.my_transcripts()') is not null as has_019,
      to_regprocedure('public.my_voice()') is not null as has_020,
-     to_regprocedure('public.allow_recording(text,boolean)') is not null as has_021;
+     to_regprocedure('public.allow_recording(text,boolean)') is not null as has_021,
+     to_regprocedure('public.ask_to_record(uuid,text)') is not null as has_034;
    ```
 
 2. **OpenAI.** Buy credit on the [billing page](https://platform.openai.com/account/billing) (the minimum is $5), set a hard monthly limit on the [limits page](https://platform.openai.com/settings/organization/limits), and create a key on the [API keys page](https://platform.openai.com/settings/organization/api-keys).
@@ -51,18 +52,35 @@ Each line shows everyone who is approved afterwards. No rows means nobody is. Wh
 
 Other DMs who tap **Start recording** read that recording isn't switched on for their account yet, and that they should ask you. If you remove a DM during a recording, it goes on until it ends.
 
+### Coming from 2.4.1 to 2.4.23
+
+In the [SQL Editor](https://supabase.com/dashboard/project/ivyhhqtonrakxuttmhed/sql/new), run `migrations/034_wait_for_everyone.sql`, before or after updating the apps. The function stays as it is.
+
+If you ever run 019 or 020 again, run 034 again after them. Until then Mage DM says so and does not record.
+
 ### Coming from 2.4.0
 
 Do both steps, in any order, before or after updating the apps:
 
-1. In the [SQL Editor](https://supabase.com/dashboard/project/ivyhhqtonrakxuttmhed/sql/new), run `migrations/020_faster_transcripts.sql`, then `migrations/021_recording_access.sql`.
+1. In the [SQL Editor](https://supabase.com/dashboard/project/ivyhhqtonrakxuttmhed/sql/new), run `migrations/020_faster_transcripts.sql`, `migrations/021_recording_access.sql` and `migrations/034_wait_for_everyone.sql`, one after the other.
 2. In [Edge Functions](https://supabase.com/dashboard/project/ivyhhqtonrakxuttmhed/functions), open `transcribe` and its code, replace all of it with [`functions/transcribe/index.ts`](functions/transcribe/index.ts), and choose **Deploy updates**. Then repeat step 6. If you see 401, JWT verification came back on (step 5).
 
 Everyone reads their three lines once more in the next recording, because 2.4.0 did not keep voices. Phones with 2.4.0 and 2.4.1 can record together.
 
 ## Before you record
 
-Tell everyone in the room that Mage writes down what is said and remembers how the voices of its users sound. Include people without the app. Many places require their consent. Nobody's phone records until they tap **Join** and Android has permission to use the microphone.
+Mage asks every player in the chronicle before each recording. Until everyone has accepted, the microphones stay off and nothing is written down.
+
+- The DM taps **Start recording**. That is their own yes.
+- Each player is asked, on whatever screen they are: **Accept**, **Don't record me** (Mage keeps waiting, for the whole table) or **I'm not at the table** (Mage does not wait for them). They can change their answer at any time.
+- The DM sees who is missing, and all answers under **See who**. **Not here** is for a player who is absent and has not answered. It counts for this recording only, and their own answer replaces it. A player who declined cannot be skipped.
+- A few seconds after the last answer, the phones of those who accepted start to listen by themselves, even with the screen off. On Android they need permission to use the microphone.
+- Someone who changes their mind taps **Stop**, then **Don't record me**. Mage stops for the whole table until they accept again. Whatever has not been written down yet is deleted. Earlier lines stay, and players can delete their own. **Stop this phone** only turns off that phone's microphone, so the other phones still hear its owner.
+- Someone who joins the chronicle during a recording is asked too. Mage waits again, and here too deletes what has not been written down yet.
+
+Mage can only ask people in the chronicle. Tell everyone else in the room yourself that Mage writes down what is said and remembers how the voices of its users sound. Many places require their consent.
+
+**Older apps.** A DM with a version before 2.4.24 records without asking everyone. Players with an older version see **Join** and **Not now**. Joining counts as accepting, **Not now** as no answer yet. Their app already says "Recording" and listens while Mage waits, but nothing it hears is kept or sent on.
 
 For good results:
 
@@ -79,6 +97,7 @@ For good results:
 
 Every phone hears everyone, so the database compares them. Times count in frames of a quarter of a second.
 
+- While someone's yes is missing, the database ignores what phones report and answers `hold`, and they keep their microphones off (`settle_recording`). They ask again every two seconds. Speech counts from 3.5 seconds after the last answer, when every phone listens.
 - While it hears speech, a phone reports once a second how loud each frame was, the pitch of the voice, and 12 numbers that describe how it sounds (`speech_tick`, `SpeechVoice.java`). It sends no sound at this point.
 - Phones set their clocks by the database's, so that a frame is the same moment on all of them. Phones a quarter of a second apart would put one word in nine under two names.
 - Reading the lines gives a pattern for each person: how loud their voice is on every phone, its pitch, and its sound. The pitch and sound on their own phone are kept for the next recordings (`kept_voices`).
@@ -131,7 +150,8 @@ The meetings are from Microsoft's [NOTSOFAR-1](https://huggingface.co/datasets/m
 
 ## Limits and privacy
 
-- One recording at a time in each chronicle. It ends when the DM stops it, after 12 hours, or after 30 minutes without speech.
+- One recording at a time in each chronicle. It ends when the DM stops it, after 12 hours, or after 30 minutes without speech. Silence while Mage waits for someone does not count.
+- Each player's answer is kept with the recording. The apps show the answers only to the DM, and only while the recording runs.
 - At most 6 hours of speech per recording are sent to OpenAI.
 - Sound is never stored on the server. OpenAI [says](https://developers.openai.com/api/docs/guides/your-data) it neither keeps sound sent to this service nor trains on it.
 - A phone without a connection keeps unsent speech in the app's private storage, then deletes it once it is sent or 24 hours after the recording ends.
@@ -144,6 +164,9 @@ The meetings are from Microsoft's [NOTSOFAR-1](https://huggingface.co/datasets/m
 
 Use a disposable, empty database with every migration applied, never the live project:
 
+- `tests/consent.sql`: nothing is written down before everyone has accepted, or after someone withdraws.
+- `tests/consent-race.mjs`: six people answer, withdraw, leave and come back while everyone talks.
+- `tests/access.sql`: who reaches the map pictures, and that joining takes the invite code.
 - `tests/transcripts.sql`: rules and permissions.
 - `tests/voices.sql`: where lines end, whose voice it is, and what is kept of a voice.
 - `tests/transcripts-race.mjs`: six phones at the same moment.
