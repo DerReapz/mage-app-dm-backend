@@ -91,7 +91,7 @@ reset role;
 select pg_temp.is('who may call what: '||who,(select string_agg(proname,' ' order by proname) from pg_proc where pronamespace='public'::regnamespace
     and has_function_privilege(who,oid,'execute') and (prosrc~'transcript|kept_voices|recording' or proname~'transcript|speech|line|voice|names')),calls)
   from (values ('anon','speech_accept speech_save speech_tick'),('service_role','speech_heard speech_learned'),
-    ('authenticated','answer_recording ask_to_record assign_line can_read_transcript delete_line delete_transcript edit_line end_transcript forget_voice join_transcript mark_absent my_transcripts my_voice rename_transcript speech_accept speech_save speech_tick start_transcript transcript_speakers')) x(who,calls);
+    ('authenticated','answer_recording ask_to_record assign_line can_read_transcript delete_line delete_transcript edit_line end_transcript forget_voice join_transcript mark_absent may_share_rulebooks my_transcripts my_voice rename_transcript speech_accept speech_save speech_tick start_transcript transcript_speakers')) x(who,calls);
 set local role anon;
 
 -- Letters that make no sense do no harm.

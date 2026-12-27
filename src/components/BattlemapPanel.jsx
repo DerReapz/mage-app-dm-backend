@@ -3,15 +3,20 @@ import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
 import { Card, Label, Toast } from './SharedUI.jsx';
 import BattlemapLibraryModal from './BattlemapLibraryModal.jsx';
+import Satellite from '../satellite/Satellite.jsx';
+import { firstView, readSatellite } from '../satellite/satellite.js';
+import GoogleMap from '../google/GoogleMap.jsx';
+import { googleMap } from '../google/google.js';
 
 const COLORS = ['#c8a84b', '#c03030', '#5cad8f', '#7ab8c8', '#c4a0e8', '#e8d9b0', '#080808'];
 const THICKNESSES = [2, 4, 8, 14];
+// Everything, because the satellite columns only exist since database update 024.
+const MAP = '*';
 
 // Get-or-create the single battlemap row for this session.
 async function ensureBattlemap(sessionId) {
-  const columns = 'id, name, background_url, background_locked, width, height, updated_at';
   const read = async () => {
-    const { data, error } = await supabase.from('battlemaps').select(columns).eq('session_id', sessionId).maybeSingle();
+    const { data, error } = await supabase.from('battlemaps').select(MAP).eq('session_id', sessionId).maybeSingle();
     if (error) throw error;
     return data;
   };
@@ -21,7 +26,7 @@ async function ensureBattlemap(sessionId) {
   const { data, error } = await supabase
     .from('battlemaps')
     .insert({ session_id: sessionId, name: 'Battlemap', created_by: user?.id, updated_by: user?.id })
-    .select(columns)
+    .select(MAP)
     .single();
   if (error?.code === '23505') return read(); // another phone was faster
   if (error) throw error;
@@ -42,8 +47,12 @@ export default function BattlemapPanel({ sessionId }) {
   const [busy,     setBusy]     = useState(false);
   const [toast,    setToast]    = useState('');
   const [adding,   setAdding]   = useState(false); // add-token modal
+  const [info,     setInfo]     = useState(null); // satellite key and colors, null before update 024
   const [library,  setLibrary]  = useState(false); // library modal
   const [, bumpHistory] = useState(0);
+  const satellite = !!(map?.satellite && info?.key);
+  const [google,   setGoogle]   = useState(null); // null without a Google key, or whether it is open here
+  const satelliteView = useRef(null);    // where this phone looks on the satellite view
 
   const wrapperRef = useRef(null);
   const canvasRef  = useRef(null);
@@ -171,7 +180,7 @@ export default function BattlemapPanel({ sessionId }) {
             .select('id, color, thickness, points, created_by, created_at')
             .eq('battlemap_id', m.id).order('created_at', { ascending: true }),
           supabase.from('battlemap_tokens')
-            .select('id, player_id, label, color, x, y, created_by')
+            .select('*')
             .eq('battlemap_id', m.id),
           supabase.from('session_members')
             .select('player_id, profiles:player_id(handle)')
@@ -268,6 +277,7 @@ export default function BattlemapPanel({ sessionId }) {
       const wrap = wrapperRef.current, canvas = canvasRef.current;
       if (!wrap || !canvas) return;
       const w = wrap.clientWidth;
+      if (!w) return; // hidden
       const aspect = (map.height || 768) / (map.width || 1024);
       const h = Math.max(180, Math.round(w * aspect));
       canvas.width = w; canvas.height = h;
@@ -408,6 +418,44 @@ export default function BattlemapPanel({ sessionId }) {
     setStrokes([]);
   };
 
+  // ── Satellite view, in src/satellite ──────────────────────────────────
+  const loadSatellite = async () => {
+    try { const now = await readSatellite(supabase, sessionId); setInfo(now); return now; }
+    catch (e) { toast2(`Satellite map: ${e.message}`, 5000); return info; }
+  };
+  useEffect(() => { loadSatellite(); }, [sessionId, !!map?.satellite]);
+
+  // Optional, and only on this phone. In src/google.
+  useEffect(() => {
+    googleMap(supabase, sessionId).then(({ ready }) => setGoogle(ready ? false : null), () => {});
+  }, [sessionId]);
+
+  const saveSatellite = async (satellite) => {
+    const { data, error } = await supabase.from('battlemaps')
+      .update({ satellite, updated_by: me.id }).eq('id', map.id).select(MAP).single();
+    if (error) throw error;
+    setMap(data);
+  };
+  const showSatellite = async (on) => {
+    setBusy(true);
+    try {
+      if (on && !(info?.key || (await loadSatellite())?.key)) {
+        toast2(isDM ? 'The satellite map needs an Esri key first. The owner of Mage adds it once for everyone.' : 'The satellite map is not set up yet.', 6000);
+        return;
+      }
+      await saveSatellite(on ? await firstView(supabase, sessionId) : null);
+    } catch (e) { toast2(`Switch failed: ${e.message}`, 6000); }
+    finally { setBusy(false); }
+  };
+  // A new token appears in the middle of what this phone shows.
+  const onMap = (view) => (view ? { lat: view.lat, lng: view.lng } : {});
+  const bringAllHere = async (view) => {
+    try { await saveSatellite(view); toast2('Everyone now sees this place'); }
+    catch (e) { toast2(`Move failed: ${e.message}`, 6000); }
+  };
+  // Choosing a picture leaves the satellite view. Before update 024 there is nothing to leave.
+  const leaveSatellite = map?.satellite ? { satellite: null } : {};
+
   // ── Background image upload ──────────────────────────────────────────
   const uploadBackground = async (file) => {
     if (!file || !map) return;
@@ -429,9 +477,9 @@ export default function BattlemapPanel({ sessionId }) {
       });
       const { data: { user } } = await supabase.auth.getUser();
       const { data, error } = await supabase.from('battlemaps')
-        .update({ background_url: pub.publicUrl, width: dims.w, height: dims.h, updated_by: user?.id })
+        .update({ background_url: pub.publicUrl, width: dims.w, height: dims.h, ...leaveSatellite, updated_by: user?.id })
         .eq('id', map.id)
-        .select('id, name, background_url, background_locked, width, height, updated_at').single();
+        .select(MAP).single();
       if (error) throw error;
       setMap(data);
       toast2('Background uploaded ✓');
@@ -453,7 +501,7 @@ export default function BattlemapPanel({ sessionId }) {
         .from('battlemaps')
         .update({ background_url: null, updated_by: user?.id })
         .eq('id', map.id)
-        .select('id, name, background_url, background_locked, width, height, updated_at')
+        .select(MAP)
         .single();
       if (error) throw error;
       setMap(data);
@@ -477,9 +525,9 @@ export default function BattlemapPanel({ sessionId }) {
       const { data: { user } } = await supabase.auth.getUser();
       const { data, error } = await supabase
         .from('battlemaps')
-        .update({ background_url: entry.url, width: entry.width, height: entry.height, updated_by: user?.id })
+        .update({ background_url: entry.url, width: entry.width, height: entry.height, ...leaveSatellite, updated_by: user?.id })
         .eq('id', map.id)
-        .select('id, name, background_url, background_locked, width, height, updated_at')
+        .select(MAP)
         .single();
       if (error) throw error;
       setMap(data);
@@ -500,7 +548,7 @@ export default function BattlemapPanel({ sessionId }) {
         .from('battlemaps')
         .update({ background_locked: next, updated_by: user?.id })
         .eq('id', map.id)
-        .select('id, name, background_url, background_locked, width, height, updated_at')
+        .select(MAP)
         .single();
       if (error) throw error;
       setMap(data);
@@ -565,12 +613,15 @@ export default function BattlemapPanel({ sessionId }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8, gap: 8, flexWrap: 'wrap' }}>
         <Label style={{ marginBottom: 0 }}>Battlemap (shared with players)</Label>
         <div style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.12em', color: G.muted }}>
-          {tokens.length} token{tokens.length === 1 ? '' : 's'} · {strokes.length} stroke{strokes.length === 1 ? '' : 's'}
+          {tokens.length} token{tokens.length === 1 ? '' : 's'}{!satellite && ` · ${strokes.length} stroke${strokes.length === 1 ? '' : 's'}`}
         </div>
       </div>
 
+      {google && <GoogleMap sessionId={sessionId} isDM={isDM} onClose={() => setGoogle(false)} />}
+      <div style={{ display: google ? 'none' : 'block' }}>
       {/* Toolbar */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+        {!satellite && <>
         {/* Tool mode */}
         {['draw', 'erase', 'move'].map((m) => (
           <button key={m} onClick={() => setMode(m)} style={{
@@ -624,6 +675,30 @@ export default function BattlemapPanel({ sessionId }) {
             opacity: redoRef.current.length === 0 ? 0.4 : 1,
             cursor: redoRef.current.length === 0 ? 'default' : 'pointer',
           }}>↷ REDO</button>
+        </>}
+
+        {info && (() => {
+          const disabled = busy || !map || !me || (!!map.background_locked && !isDM);
+          return (
+            <button onClick={() => showSatellite(!satellite)} disabled={disabled} aria-pressed={satellite}
+              title={satellite ? 'Back to the picture map' : 'Show a real satellite map that everyone can draw on'}
+              style={{
+                fontFamily: 'Cinzel,serif', fontSize: 10, letterSpacing: '.12em',
+                border: `1px solid ${satellite ? G.gold : `${G.gold}66`}`, borderRadius: 3,
+                background: satellite ? G.goldFaint : 'transparent',
+                color: satellite ? G.gold : G.goldDim, padding: '5px 10px',
+                cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.5 : 1,
+              }}>🛰 SATELLITE</button>
+          );
+        })()}
+        {google === false && (
+          <button onClick={() => setGoogle(true)} title="Look around on Google Maps and in Street View. Only you see it"
+            style={{
+              fontFamily: 'Cinzel,serif', fontSize: 10, letterSpacing: '.12em',
+              border: `1px solid ${G.gold}66`, borderRadius: 3, background: 'transparent',
+              color: G.goldDim, padding: '5px 10px', cursor: 'pointer',
+            }}>🌐 GOOGLE MAPS</button>
+        )}
 
         {(() => {
           const locked   = !!map?.background_locked;
@@ -643,7 +718,7 @@ export default function BattlemapPanel({ sessionId }) {
           );
         })()}
 
-        {map?.background_url && (() => {
+        {!satellite && map?.background_url && (() => {
           const locked   = !!map?.background_locked;
           const disabled = locked && !isDM;
           return (
@@ -698,6 +773,7 @@ export default function BattlemapPanel({ sessionId }) {
           opacity: !me || !map ? 0.5 : 1,
         }}>+ TOKEN</button>
 
+        {!satellite && <>
         <button onClick={clearMyStrokes} style={{
           fontFamily: 'Cinzel,serif', fontSize: 10, letterSpacing: '.12em',
           border: `1px solid ${G.red}66`, borderRadius: 3, background: 'transparent',
@@ -711,10 +787,17 @@ export default function BattlemapPanel({ sessionId }) {
             color: G.red, padding: '5px 10px', cursor: 'pointer',
           }}>✕ ALL INK</button>
         )}
+        </>}
       </div>
 
+      {satellite && (
+        <Satellite sessionId={sessionId} me={me} isDM={isDM} info={info} onPeople={loadSatellite}
+          home={map.satellite} onHome={isDM || !map.background_locked ? bringAllHere : undefined} view={satelliteView}
+          tokens={tokens} setTokens={setTokens} onRemoveToken={deleteToken} onMsg={(m) => toast2(m, 5000)} />
+      )}
+
       {/* Canvas + tokens overlay */}
-      <div ref={wrapperRef} style={{ position: 'relative', width: '100%', userSelect: 'none', touchAction: 'none', overflow: 'hidden', borderRadius: 3, border: `1px solid ${G.border}` }}>
+      <div ref={wrapperRef} style={{ display: satellite ? 'none' : 'block', position: 'relative', width: '100%', userSelect: 'none', touchAction: 'none', overflow: 'hidden', borderRadius: 3, border: `1px solid ${G.border}` }}>
         <canvas
           ref={canvasRef}
           onPointerDown={onCanvasPointerDown}
@@ -754,12 +837,14 @@ export default function BattlemapPanel({ sessionId }) {
         </div>
       </div>
 
-      <div style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.12em', color: G.muted, marginTop: 6 }}>
+      {!satellite && <div style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.12em', color: G.muted, marginTop: 6 }}>
         {busy ? 'Saving…' : (mode === 'move' ? 'Drag tokens. Double-click yours to remove.' :
           mode === 'erase' ? (isDM
             ? 'Drag to erase any stroke. Use thickness for the eraser size.'
             : 'Drag to erase strokes you drew. Use thickness for the eraser size.') :
           'Draw on the map. Tokens stay on top.')}
+      </div>}
+
       </div>
 
       {adding && (
@@ -777,7 +862,7 @@ export default function BattlemapPanel({ sessionId }) {
               .from('battlemap_tokens')
               .insert({
                 battlemap_id: map.id, player_id: ownerId, label: label || '?',
-                color: color || '#c8a84b', x: 0.5, y: 0.5, created_by: user.id,
+                color: color || '#c8a84b', x: 0.5, y: 0.5, created_by: user.id, ...(satellite ? onMap(satelliteView.current?.()) : {}),
               });
             setAdding(false);
             if (error) toast2(`Add failed: ${error.message}`, 6000);

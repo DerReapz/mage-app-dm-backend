@@ -1,15 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTheme } from './context/ThemeContext.jsx';
 import { useAppUpdates } from './components/AppUpdates.jsx';
 import RecordingBar, { useRecordingFeed } from './components/RecordingBar.jsx';
 import { Toast } from './components/SharedUI.jsx';
 import { useBackup } from './components/useBackup.js';
 import { supabase } from './lib/supabase.js';
+import { homeChronicle } from './lib/home.js';
 import { sessionCharacters } from './lib/characterEdition.js';
 import LoginScreen          from './screens/LoginScreen.jsx';
 import SessionsListScreen   from './screens/SessionsListScreen.jsx';
-import SessionDetailScreen  from './screens/SessionDetailScreen.jsx';
+import SessionDetailScreen, { startAtCommand } from './screens/SessionDetailScreen.jsx';
 import CharacterSheetView   from './screens/CharacterSheetView.jsx';
+import DmRoller             from './dice/DmRoller.jsx';
 import CabalScreen          from './screens/CabalScreen.jsx';
 
 export default function App() {
@@ -47,6 +49,15 @@ function Screens({ onUser, backup }) {
 
   useEffect(() => { onUser(user?.id || null); }, [user?.id]);
 
+  const openSession = (s) => { startAtCommand(s.id); setSession(s); };
+  // A DM can choose to start on a chronicle's command centre. Only when the app opens.
+  const started = useRef(false);
+  useEffect(() => {
+    if (!user?.id || started.current) return;
+    started.current = true;
+    homeChronicle(supabase, user.id).then((s) => { if (s) setSession((now) => { if (now) return now; startAtCommand(s.id); return s; }); }, () => {});
+  }, [user?.id]);
+
   // Keep an open sheet live. The roster, which has its own subscription, is
   // unmounted while a sheet is shown.
   useEffect(() => {
@@ -83,22 +94,25 @@ function Screens({ onUser, backup }) {
     return <LoginScreen onSignedIn={() => supabase.auth.getUser().then(({ data }) => setUser(data.user))} />;
   }
 
+  // The DM's dice are on every page of a chronicle, with room to scroll clear of the button.
+  const withDice = (page) => <>{page}<div style={{ height: 50, background: G.bg }} /><DmRoller sessionId={session.id} userId={user.id} /></>;
+
   if (char && chart) {
-    return <CabalScreen character={char} sessionId={session.id} onBack={() => { setChart(false); setChar(null); }} />;
+    return withDice(<CabalScreen character={char} sessionId={session.id} onBack={() => { setChart(false); setChar(null); }} />);
   }
 
   if (char) {
-    return <CharacterSheetView character={char} onBack={() => setChar(null)} />;
+    return withDice(<CharacterSheetView character={char} onBack={() => setChar(null)} />);
   }
 
   if (session) {
-    return (
+    return withDice(
       <SessionDetailScreen
         session={session}
         onBack={() => setSession(null)}
         onOpenChar={(c) => setChar(c)}
         onOpenChart={(c) => { setChart(true); setChar(c); }}
-      />
+      />,
     );
   }
 
@@ -107,7 +121,7 @@ function Screens({ onUser, backup }) {
       user={user}
       updates={updates}
       backup={backup}
-      onOpenSession={(s) => setSession(s)}
+      onOpenSession={openSession}
       onSignOut={() => setUser(null)}
     />
   );

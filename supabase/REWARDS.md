@@ -9,6 +9,18 @@ select to_regclass('public.dm_rewards') is not null as has_017,
        to_regprocedure('public.my_loot()') is not null as has_018;
 ```
 
+## Mummy characters
+
+Migration `023_mummy_rewards.sql` lets Mummy: The Resurrection characters receive rewards, join the shared window and trade items with players of any edition that could trade before. It replaces functions and changes no tables or characters. `reward_editions()` holds the list of editions, and the DM app asks for it, so mummies appear under Recipients once the update is in place. The Mummy sheet has no talisman rows, so a talisman arrives as one line of Equipment (Owned) with its details.
+
+## Werewolf characters
+
+Migration `027_werewolf_rewards.sql` does the same for Werewolf: The Apocalypse, after 023. It only adds the edition to `reward_editions()`. A talisman arrives as one line of Equipment (Owned) here too.
+
+## Changeling characters
+
+Migration `030_changeling_rewards.sql` does the same for Changeling: The Dreaming, after 023. Its list also holds Mummy and Werewolf, so it covers 027 as well. Do not run 027 after it, because that would take Changeling off the list again.
+
 ## How it works
 
 - `reward_library` belongs to one chronicle and only its DM can read it. Sending removes a reward unless it is starred.
@@ -21,4 +33,4 @@ select to_regclass('public.dm_rewards') is not null as has_017,
 
 ## Tests
 
-On a disposable, empty database with every migration applied, run `tests/rewards.sql`, `tests/loot.sql` and `tests/loot-race.mjs`. Never run them against the live project.
+On a disposable, empty database with every migration applied, run `tests/rewards.sql`, `tests/loot.sql`, `tests/mummy-rewards.sql`, `tests/werewolf-rewards.sql`, `tests/changeling-rewards.sql` and `tests/loot-race.mjs`. Never run them against the live project.
