@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase.js';
 import RelationsPanel from '../components/RelationsPanel.jsx';
 import { ChartEditor } from '../screens/CabalScreen.jsx';
 import CharacterSheetView from '../screens/CharacterSheetView.jsx';
+import Combat from '../enemies/Combat.jsx';
 import GroupXp from './GroupXp.jsx';
 import Notes from '../notes/Notes.jsx';
 import QuickCard, { standing } from './QuickCard.jsx';
@@ -14,7 +15,7 @@ import SharedNotes from './SharedNotes.jsx';
 import { useTracks } from './useTracks.js';
 import './command.css';
 
-const GROUP = [['quick', 'Quick'], ['map', 'Relationships'], ['notes', 'Notes']];
+const GROUP = [['quick', 'Quick'], ['combat', 'Combat'], ['map', 'Relationships'], ['notes', 'Notes']];
 const PLAYER = [['quick', 'Quick'], ['sheet', 'Sheet'], ['details', 'Details'], ['history', 'History'], ['map', 'Relationships'], ['notes', 'Notes']];
 
 // Whether the window is at least this wide.
@@ -40,13 +41,14 @@ const pages = (players) => [
 let last = {};
 
 // The DM's main screen: every player at a glance, with the one chosen beside them.
-export default function CommandCentre({ session, rows, loading, refresh, bar, notebook }) {
+export default function CommandCentre({ session, rows, loading, refresh, bar, notebook, enemies }) {
   const G = useTheme();
   const [chosen, setChosen] = useState(last.session === session.id ? last.chosen : null);
   const [section, setSection] = useState(last.session === session.id ? last.section : 'quick');
   const [xp, setXp] = useState(null);
   const split = useWidth(900), roomForList = useWidth(700);
-  const [top, setTop] = useState(0);
+  const [top, setTop] = useState(0), [strip, setStrip] = useState(0);
+  const names = useRef(null);
   const [editions, setEditions] = useState(['mage-ascension-2e']);
   const [home, setHome] = useState(() => localStorage.getItem(homeKey(session.dm_id)) === session.id);
   const root = useRef(null);
@@ -59,8 +61,8 @@ export default function CommandCentre({ session, rows, loading, refresh, bar, no
   useLayoutEffect(() => {
     const tabs = bar.current;
     if (!tabs) return undefined;
-    const watch = new ResizeObserver(() => setTop(tabs.offsetHeight));
-    watch.observe(tabs);
+    const watch = new ResizeObserver(() => { setTop(tabs.offsetHeight); setStrip(names.current.offsetHeight); });
+    watch.observe(tabs); watch.observe(names.current);
     return () => watch.disconnect();
   }, []);
 
@@ -95,7 +97,7 @@ export default function CommandCentre({ session, rows, loading, refresh, bar, no
 
   const colours = { '--accent': G.gold, '--ink': G.text, '--base': G.surface, '--card': G.card, '--line': G.border, '--dim': G.textDim, '--page': G.bg, '--bad': '#e0706a' };
   return <div ref={root} className="cc" style={colours}>
-    <nav className="cc-strip" aria-label="Players" style={{ top }}>
+    <nav ref={names} className="cc-strip" aria-label="Players" style={{ top }}>
       <button type="button" data-back={player ? '' : undefined} aria-pressed={!player} onClick={() => go(null, 'quick')}>Everyone<small>{players.length} {players.length === 1 ? 'player' : 'players'}</small></button>
       {players.map((p) => { const state = standing(p, editor(p.id)); return <button key={p.id} type="button" aria-pressed={p.id === chosen} onClick={() => go(p.id)}>
         {describeCharacter(p).name}<small className={state && state !== 'Unhurt' ? 'cc-hurt' : ''}>{state || 'View only'}</small></button>; })}
@@ -106,6 +108,7 @@ export default function CommandCentre({ session, rows, loading, refresh, bar, no
         <div className="cc-tabs" role="group" aria-label={player ? describeCharacter(player).name : 'Everyone'}>{sections.map(([id, name]) =>
           <button key={id} type="button" aria-pressed={view === id} onClick={() => setSection(id)}>{name}</button>)}</div>
         {view === 'quick' && (player ? quick([player]) : group)}
+        {view === 'combat' && enemies && <Combat session={session} players={players} records={enemies} editor={editor} under={top + strip} openPlayer={(p) => go(p.id, split ? 'sheet' : 'quick')} />}
         {view === 'sheet' && player && <div className="cc-sheet"><CharacterSheetView character={player} /></div>}
         {view === 'details' && player && <Details row={player} />}
         {view === 'history' && player && <History key={player.id} row={player} sessionId={session.id} />}

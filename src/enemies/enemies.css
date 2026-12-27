@@ -1,0 +1,38 @@
+.en .cc-main { background:var(--accent); color:var(--base); }
+.en-head { align-items:stretch; }
+.en .en-head > .cc-who { flex:1; min-width:0; }
+.en-card .cc-who span:first-child { min-width:0; }
+.en-card small b { font-weight:500; color:var(--accent); }
+.en-initiative { flex:none; width:76px; text-align:center; }
+.en-initiative small { display:block; font-size:13px; color:var(--dim); }
+.en :is(input,select) { box-sizing:border-box; width:100%; min-height:44px; padding:6px 10px; border:1px solid var(--line); border-radius:4px; background:var(--base); color:var(--ink); font:inherit; }
+.en-initiative input { text-align:center; font-size:20px; padding:4px; appearance:textfield; -moz-appearance:textfield; }
+.en-initiative input::-webkit-inner-spin-button { appearance:none; }
+.en-card .en-note { margin:8px 0; }
+.en > .en-note { margin-bottom:10px; }
+.en-out { opacity:.65; }
+.en-player { padding-top:8px; padding-bottom:4px; }
+/* Next turn stays within reach, below the players. */
+.en-turns { position:sticky; z-index:7; padding:8px 12px; box-shadow:0 6px 14px #000a; }
+.en-card { scroll-margin:300px 0 90px; }
+.en-turns strong { font-family:Cinzel,serif; font-weight:500; font-size:18px; color:var(--accent); }
+.en-turns .cc-line + .cc-line { margin-top:6px; }
+.en-new { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; }
+.en-new label { flex:1 1 220px; color:var(--dim); }
+.en-new button { flex:1 0 130px; }
+.en-said { display:flex; align-items:center; gap:12px; }
+.en-said button { min-height:44px; padding:6px 14px; border:1px solid var(--line); border-radius:4px; background:transparent; color:var(--accent); font:inherit; cursor:pointer; }
+.en-card dd { white-space:pre-wrap; }
+
+/* A whole sheet. The player app removes every margin first, and the sheets count on that. */
+.enemy-sheet { position:fixed; z-index:40; inset:0; font:16px 'EB Garamond',Georgia,serif; overscroll-behavior:none; padding-top:env(safe-area-inset-top); box-sizing:border-box; }
+:where(.enemy-sheet) :where(*) { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+:where(.enemy-sheet) :where(input,textarea,button,select) { font-family:inherit; font-size:inherit; }
+.enemy-sheet > p { padding:24px; text-align:center; }
+.enemy-sheet .sheet-name small { display:block; margin:0; }
+/* Without the PDF button on the other side, Back would fill half of the bar. */
+.enemy-sheet .second .sheet-top > button { flex:none; min-width:76px; }
+/* An enemy stays on the edition it was made for. */
+.enemy-sheet .edition-switch { display:none; }
+/* The dice stay within reach. */
+body:has(.enemy-sheet) .dice-open { z-index:41; }
