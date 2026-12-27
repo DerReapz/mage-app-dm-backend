@@ -8,7 +8,7 @@ Run `migrations/032_command_centre.sql` in the SQL Editor (after 016). It is saf
 
 Then run `migrations/033_note_folders.sql` for the folders of the notes. Also safe to re-run. Without it, notes are saved but folders and titles stay on the device.
 
-Then run `migrations/035_player_notes.sql` for the players' notebooks. Also safe to re-run. Without it, players' notes stay on their device and cannot be shared, and this screen says that the update is missing.
+Then run `migrations/035_player_notes.sql` for the players' notebooks, which came with version 2.4.25. Also safe to re-run, and older apps keep working alongside it. Without it, players' notes stay on their device and cannot be shared, and this screen says that the update is missing.
 
 This read-only query shows what is in place:
 
