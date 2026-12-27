@@ -21,14 +21,16 @@ function everyRow(book, always, former) {
 
 // A notebook: a list in which folders and notes can hold others, and the one that is open beside it.
 // If it is not `wide`, the list slides in over the note. Each app has its own `words` and styles.
-// `subject` opens that note, and otherwise it opens at `first`, or where it was left. A new number
-// in `cursor` puts the cursor into the text, also after the name of a new note. `tools`, `readers`
-// and `after` add to the note's page: in its header, below the text and at the end.
-export default function Notes({ book, email, always, former, subject, first, cursor, listFirst = false, wide, words, tools, readers, after, mark, fold = false }) {
+// `subject` opens that note, and otherwise it opens at `first`, or where it was left. While it is
+// `closed`, a list over the note closes too. A new number in `cursor` puts the cursor into the text,
+// also after the name of a new note. `tools`, `readers` and `after` add to the note's page: in its
+// header, below the text and at the end.
+export default function Notes({ book, email, always, former, subject, first, closed, cursor, listFirst = false, wide, words, tools, readers, after, mark, fold = false }) {
   const place = book.place();
   const [current, setCurrent] = useState(subject ?? first ?? place.current);
   const [list, setList] = useState(listFirst);
   const [naming, setNaming] = useState(null);
+  useEffect(() => { if (closed) setList(false); }, [closed]);
   const rows = everyRow(book, always, former), tree = arrange(rows), lines = flatten(tree);
   const row = lines.find((r) => r.subject === current) || lines.find((r) => r.subject === '');
   const open = new Set(place.open);

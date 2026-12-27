@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { pixels } from './pixels.js';
 
 const HOLD = 350; // on a touch screen, so that a swipe still scrolls the list
 const OPEN = 600; // over a closed row
@@ -8,7 +9,7 @@ const OPEN = 600; // over a closed row
 // `drop(subject, target, where)` gets 'before', 'after' or 'into', and target null for the end of the list.
 // Keep this file identical in the player and DM apps.
 export function useRowDrag(list, { allowed, drop, expand }) {
-  const [drag, setDrag] = useState(null); // { subject, x, y, target, where }
+  const [drag, setDrag] = useState(null); // { subject, x, y, target, where }, with x and y for the styles
   const now = useRef(null), press = useRef(null), calls = useRef();
   calls.current = { allowed, drop, expand };
 
@@ -20,6 +21,8 @@ export function useRowDrag(list, { allowed, drop, expand }) {
       press.current = null;
       show(null);
     };
+    // The height at which the pointer is, as boxes give it.
+    const height = () => { const { zoom, boxes } = pixels(el); return press.current.y / zoom * boxes; };
     const start = () => {
       const p = press.current;
       clearTimeout(p.timer);
@@ -27,27 +30,27 @@ export function useRowDrag(list, { allowed, drop, expand }) {
       try { el.setPointerCapture(p.id); } catch { /* Already released. */ }
       if (p.touch) navigator.vibrate?.(20);
       p.scrolling = setInterval(() => {
-        const box = el.getBoundingClientRect(), step = p.y < box.top + 40 ? -8 : p.y > box.bottom - 40 ? 8 : 0;
+        const box = el.getBoundingClientRect(), y = height(), step = y < box.top + 40 ? -8 : y > box.bottom - 40 ? 8 : 0;
         if (step) { el.scrollTop += step; aim(); }
       }, 16);
       aim();
     };
     const aim = () => {
-      const p = press.current;
-      const row = [...el.querySelectorAll('[data-row]')].find((r) => { const b = r.getBoundingClientRect(); return p.y >= b.top && p.y < b.bottom; });
+      const p = press.current, y = height(), { zoom } = pixels(el);
+      const row = [...el.querySelectorAll('[data-row]')].find((r) => { const b = r.getBoundingClientRect(); return y >= b.top && y < b.bottom; });
       let target = null, where = null;
       if (row) {
-        const box = row.getBoundingClientRect(), at = (p.y - box.top) / box.height;
+        const box = row.getBoundingClientRect(), at = (y - box.top) / box.height;
         target = row.dataset.row;
         where = at < 0.25 ? 'before' : at > 0.75 && row.dataset.fold !== 'open' ? 'after' : 'into';
       } else {
         const rows = el.querySelectorAll('[data-row]');
-        if (rows.length && p.y >= rows[rows.length - 1].getBoundingClientRect().bottom) where = 'after';
+        if (rows.length && y >= rows[rows.length - 1].getBoundingClientRect().bottom) where = 'after';
       }
       if (where && !calls.current.allowed(p.subject, target, where)) { target = null; where = null; }
       const over = where === 'into' && row.dataset.fold === 'closed' ? target : null;
       if (over !== p.over) { clearTimeout(p.opening); p.over = over; if (over !== null) p.opening = setTimeout(() => { calls.current.expand(over); }, OPEN); }
-      show({ subject: p.subject, x: p.x, y: p.y, target, where });
+      show({ subject: p.subject, x: p.x / zoom, y: p.y / zoom, target, where });
     };
     const down = (e) => {
       const row = e.target.closest('[data-row]');
