@@ -1,37 +1,34 @@
+// Keep this file identical in the player and DM apps.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { describeCharacter } from '../lib/characterEdition.js';
 import { lootMissing } from '../lib/loot.js';
 import { arrange, flatten, move, within } from '../lib/noteTree.js';
 import { useRowDrag } from './useRowDrag.js';
+import './notes.css';
 
-const PLAYERS = 'folder:players';
 const time = (date) => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-// The chronicle's own note and one for each character are always there. They can be renamed and
-// moved like the DM's own, but not deleted. `written` finds notes on characters who have left.
-function everyRow(book, players, loading) {
-  const always = [
-    { subject: '', kind: 'note', title: 'Chronicle notes', parent: null, position: -2 },
-    { subject: PLAYERS, kind: 'folder', title: 'Players', parent: null, position: -1 },
-    ...players.map((p, i) => ({ subject: p.source_char_id || p.id, kind: 'note', title: describeCharacter(p).name, parent: PLAYERS, position: i })),
-  ];
+// The rows in `always` are there from the start. They can be renamed and moved like the others, but
+// not deleted. `former` is for texts without a row, such as the one on a character who has left.
+function everyRow(book, always, former) {
   const rows = new Map(always.map((r) => [r.subject, { ...r, always: true }]));
   for (const row of book.rows()) {
     const known = rows.get(row.subject);
     rows.set(row.subject, { ...row, always: !!known, title: row.title.trim() || known?.title || 'Untitled', removed: row.removed && !known });
   }
-  if (!loading) for (const subject of book.written()) if (!rows.has(subject)) rows.set(subject, { subject, kind: 'note', title: 'Former player', parent: PLAYERS, position: players.length, always: true });
+  if (former) for (const subject of book.written()) if (!rows.has(subject)) rows.set(subject, { subject, kind: 'note', ...former, always: true });
   return [...rows.values()];
 }
 
-// The DM's private notes: a list in which folders and notes can hold others, and the one that is open beside it.
-// On a phone the list slides in over the page. `subject` opens the note on one character.
-export default function Notes({ book, email, players, loading, subject }) {
+// A notebook: a list in which folders and notes can hold others, and the one that is open beside it.
+// If it is not `wide`, the list slides in over the note. Each app has its own `words` and styles.
+// `subject` opens that note, and otherwise it opens where it was left. `tools`, `readers` and
+// `after` add to the note's page: in its header, below the text and at the end.
+export default function Notes({ book, email, always, former, subject, listFirst = false, wide, words, tools, readers, after, mark, fold = false }) {
   const place = book.place();
   const [current, setCurrent] = useState(subject ?? place.current);
-  const [list, setList] = useState(subject === undefined);
+  const [list, setList] = useState(listFirst);
   const [naming, setNaming] = useState(null);
-  const rows = everyRow(book, players, loading), tree = arrange(rows), lines = flatten(tree);
+  const rows = everyRow(book, always, former), tree = arrange(rows), lines = flatten(tree);
   const row = lines.find((r) => r.subject === current) || lines.find((r) => r.subject === '');
   const open = new Set(place.open);
   const setOpen = (id, on) => book.setPlace({ open: on ? [...new Set([...place.open, id])] : place.open.filter((x) => x !== id) });
@@ -44,7 +41,7 @@ export default function Notes({ book, email, players, loading, subject }) {
     setCurrent(id); setNaming(null); setList(false);
     if (subject === undefined) book.setPlace({ current: id });
   }
-  // Built-in rows are saved only once the DM changes them, so all their values go along.
+  // Built-in rows are saved only once they are changed, so all their values go along.
   function change(changes) {
     const own = new Map(book.rows().map((r) => [r.subject, r]));
     book.change(Object.fromEntries(Object.entries(changes).map(([id, values]) => {
@@ -73,36 +70,37 @@ export default function Notes({ book, email, players, loading, subject }) {
     choose(row.parent ?? ''); setList(true);
   }
 
-  const state = book.state(), gone = rows.filter((r) => r.removed);
-  return <div className="cc-notes">
-    {list && <div className="cc-shade" onClick={() => setList(false)} />}
-    <aside className="cc-list" data-open={list || undefined} aria-label="Notes and folders" onKeyDown={(e) => { if (e.key === 'Escape') setList(false); }}>
-      <div className="cc-list-top">
+  const state = book.state(), gone = rows.filter((r) => r.removed), covered = list && !wide;
+  return <div className={wide ? 'notes notes-wide' : 'notes'}>
+    {covered && <div className="notes-shade" onClick={() => setList(false)} />}
+    {(wide || list) && <aside className="notes-list" aria-label="Notes and folders" onKeyDown={(e) => { if (covered && e.key === 'Escape') { e.preventDefault(); setList(false); } }}>
+      <div className="notes-list-top">
         <button type="button" onClick={() => add('note')}>＋ Note</button>
         <button type="button" onClick={() => add('folder')}>＋ Folder</button>
-        {list && <button type="button" className="cc-close" data-back="" aria-label="Close the list" onClick={() => setList(false)}>✕</button>}
+        {covered && <button type="button" className="notes-close" data-back="" aria-label="Close the list" onClick={() => setList(false)}>✕</button>}
       </div>
-      <Tree tree={tree} open={open} current={row.subject} choose={choose} setOpen={setOpen} put={put} />
+      <Tree tree={tree} open={open} current={row.subject} choose={choose} setOpen={setOpen} put={put} mark={mark} />
       {gone.length > 0 && <details><summary>Deleted ({gone.length})</summary>
         {gone.map((r) => <p key={r.subject}><span>{r.title}</span><button type="button" onClick={() => { change({ [r.subject]: { removed: false } }); choose(r.subject); }}>Restore</button></p>)}</details>}
-      <Sync book={book} state={state} email={email} />
-    </aside>
-    <Page key={row.subject} book={book} row={row} lines={lines} tree={tree} naming={naming === row.subject} openList={() => setList(true)}
-      rename={(title) => change({ [row.subject]: { title } })} put={put} remove={row.always ? null : remove} />
+      <Sync book={book} state={state} email={email} words={words} />
+    </aside>}
+    <Page key={row.subject} book={book} row={row} lines={lines} tree={tree} naming={naming === row.subject} openList={wide ? null : () => setList(true)}
+      rename={(title) => change({ [row.subject]: { title } })} put={put} remove={row.always ? null : remove}
+      words={words} tools={tools?.(covered)} readers={readers} after={after} fold={fold} />
   </div>;
 }
 
-function Sync({ book, state, email }) {
-  return <div className="cc-sync">
-    <p role="status">{state.missing ? 'Folders and titles need database update 033. Until then they stay on this device.'
-      : lootMissing(state.error) ? 'Notes need database update 032.'
+function Sync({ book, state, email, words }) {
+  return <div className="notes-sync">
+    <p role="status">{state.missing ? words.noFolders
+      : lootMissing(state.error) ? words.noNotes
       : state.error ? 'Not online. Your changes are kept on this device, trying again.'
       : state.syncedAt ? `Synced ${time(state.syncedAt)}${email ? ` with ${email}` : ''}. Syncs every 5 minutes.` : 'Syncing…'}</p>
     <button type="button" disabled={state.syncing} onClick={() => void book.sync()}>Sync now</button>
   </div>;
 }
 
-function Tree({ tree, open, current, choose, setOpen, put }) {
+function Tree({ tree, open, current, choose, setOpen, put, mark }) {
   const box = useRef(null);
   const shown = useMemo(() => {
     const visible = (rows, depth) => rows.flatMap((r) => [{ ...r, depth }, ...(open.has(r.subject) ? visible(r.children, depth + 1) : [])]);
@@ -123,23 +121,24 @@ function Tree({ tree, open, current, choose, setOpen, put }) {
   // Opening a note from elsewhere shows where it is.
   useEffect(() => { box.current.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }); }, [current]);
   const held = drag && shown.find((r) => r.subject === drag.subject);
-  return <div ref={box} className={`cc-tree${drag ? ' cc-dragging' : ''}`} data-end={drag?.where && drag.target === null ? '' : undefined}>
+  return <div ref={box} className={`notes-tree${drag ? ' notes-dragging' : ''}`} data-end={drag?.where && drag.target === null ? '' : undefined}>
     {shown.map((r) => {
       const folder = r.kind === 'folder', on = open.has(r.subject) && r.children.length > 0;
-      return <div key={r.subject} className="cc-row" data-row={r.subject} data-fold={on ? 'open' : 'closed'}
+      return <div key={r.subject} className="notes-row" data-row={r.subject} data-fold={on ? 'open' : 'closed'}
         data-drop={drag?.target === r.subject ? drag.where : undefined} data-held={drag?.subject === r.subject || undefined} style={{ '--depth': Math.min(r.depth, 8) }}>
         <button type="button" aria-current={r.subject === current || undefined} title={r.title} onClick={() => { choose(r.subject); if (r.children.length) setOpen(r.subject, true); }}>
-          <span aria-hidden="true">{folder ? '▤' : ''}</span>{r.title}</button>
-        {r.children.length > 0 && <button type="button" className="cc-fold" data-no-drag="" aria-expanded={on} aria-label={`${on ? 'Close' : 'Open'} ${r.title}`} onClick={() => setOpen(r.subject, !on)}>⌄</button>}
+          <span aria-hidden="true">{folder ? '▤' : ''}</span>{r.title}{mark?.(r)}</button>
+        {r.children.length > 0 && <button type="button" className="notes-fold" data-no-drag="" aria-expanded={on} aria-label={`${on ? 'Close' : 'Open'} ${r.title}`} onClick={() => setOpen(r.subject, !on)}>⌄</button>}
       </div>;
     })}
-    {held && <div className="cc-ghost" style={{ left: drag.x, top: drag.y }}>{held.title}</div>}
+    {held && <div className="notes-ghost" style={{ left: drag.x, top: drag.y }}>{held.title}</div>}
   </div>;
 }
 
-function Page({ book, row, lines, tree, naming, openList, rename, put, remove }) {
+function Page({ book, row, lines, tree, naming, openList, rename, put, remove, words, tools, readers, after, fold }) {
   const title = useRef(null);
   const [name, setName] = useState(row.title);
+  const [moving, setMoving] = useState(!fold);
   const [, begin] = useState(false);
   // Opening the note is a side effect, because it starts reading it.
   useEffect(() => { book.show(row.subject); begin(true); return () => book.hide(); }, []);
@@ -148,31 +147,41 @@ function Page({ book, row, lines, tree, naming, openList, rename, put, remove })
   useEffect(() => { if (document.activeElement !== title.current) setName(row.title); }, [row.title]);
   const note = book.current(row.subject);
   const { ready, error, saved, saving } = note?.state() || {};
+  const status = !error ? (!ready ? 'Opening…' : saving || !saved ? 'Saving…' : words.saved)
+    : lootMissing(error) ? words.noNotes
+    : !ready ? 'No connection. Trying again.'
+    : saved ? 'Not online. Your changes are kept on this device, trying again.'
+    : error.code === '23514' ? 'Too long to be saved online. Shorten this note, or move a part of it to another one.'
+    : 'Not saved online yet. Kept on this device, trying again.';
   const path = (r) => { const up = lines.find((l) => l.subject === r.parent); return up ? `${path(up)} / ${r.title}` : r.title; };
   // Under the row above it, or back out beside the row it is under.
   const up = lines.find((l) => l.subject === row.parent), siblings = up ? up.children : tree;
   const above = siblings[siblings.findIndex((s) => s.subject === row.subject) - 1];
   const next = up && (up.parent === null ? tree : lines.find((l) => l.subject === up.parent).children);
   const outdent = () => put(row.subject, up.parent, next[next.findIndex((s) => s.subject === up.subject) + 1]?.subject ?? null);
-  return <section className="cc-page">
-    <div className="cc-page-top">
-      <button type="button" className="cc-show" aria-label="Show the list of notes" onClick={openList}>☰</button>
+  return <section className="notes-page">
+    <div className="notes-top">
+      {openList && <button type="button" className="notes-show" aria-label="Show the list of notes" onClick={openList}>☰</button>}
       <input ref={title} aria-label="Title" value={name} maxLength={200} onChange={(e) => { setName(e.target.value); rename(e.target.value); }}
         onBlur={() => setName(row.title)} onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }} />
+      {tools}
     </div>
     <textarea rows={12} aria-label={`Text of ${row.title}`} value={note?.text() || ''} readOnly={!ready} maxLength={100000}
-      placeholder={ready ? 'Plots, secrets, reminders…' : ''} onChange={(e) => note.edit(e.target.value)} />
-    <p role="status" className="cc-note">{error ? (lootMissing(error) ? 'Notes need database update 032.'
-      : ready ? 'Not saved online yet. Kept on this device, trying again.' : 'No connection. Trying again.')
-      : !ready ? 'Opening…' : saving || !saved ? 'Saving…' : 'Saved. Only you can read this.'}</p>
-    <div className="cc-page-foot">
-      <button type="button" disabled={!above} onClick={() => put(row.subject, above.subject)}>Indent →</button>
-      <button type="button" disabled={!up} onClick={outdent}>← Outdent</button>
-      <label>Under <select value={row.parent === null ? '' : `=${row.parent}`} onChange={(e) => put(row.subject, e.target.value ? e.target.value.slice(1) : null)}>
-        <option value="">Nothing (top level)</option>
-        {lines.filter((l) => l.subject !== row.subject && !within(tree, row.subject, l.subject)).map((l) => <option key={l.subject} value={`=${l.subject}`}>{path(l)}</option>)}
-      </select></label>
-      {remove && <button type="button" onClick={remove}>Delete {row.kind}</button>}
+      placeholder={ready ? words.placeholder : ''} onChange={(e) => note.edit(e.target.value)} />
+    <div className="notes-foot">
+      {readers?.(row)}
+      <p role="status">{status}</p>
+      {fold && <button type="button" className="notes-more" aria-expanded={moving} onClick={() => setMoving(!moving)}>Move{remove && ' or delete'}</button>}
+      {moving && <div className="notes-move">
+        <button type="button" disabled={!above} onClick={() => put(row.subject, above.subject)}>Indent →</button>
+        <button type="button" disabled={!up} onClick={outdent}>← Outdent</button>
+        <label>Under <select value={row.parent === null ? '' : `=${row.parent}`} onChange={(e) => put(row.subject, e.target.value ? e.target.value.slice(1) : null)}>
+          <option value="">Nothing (top level)</option>
+          {lines.filter((l) => l.subject !== row.subject && !within(tree, row.subject, l.subject)).map((l) => <option key={l.subject} value={`=${l.subject}`}>{path(l)}</option>)}
+        </select></label>
+        {remove && <button type="button" onClick={remove}>Delete {row.kind}</button>}
+      </div>}
     </div>
+    {after?.(row)}
   </section>;
 }

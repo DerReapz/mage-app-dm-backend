@@ -1,7 +1,7 @@
 .cc { font-family:'EB Garamond',serif; font-size:16px; color:var(--ink); overflow-wrap:anywhere; }
 .cc h2, .cc h3 { font-family:Cinzel,serif; font-weight:500; color:var(--accent); margin:0 0 10px; }
 .cc h2 { font-size:18px; } .cc h3 { font-size:15px; }
-.cc :where(.cc-strip,.cc-tabs,.cc-card,.cc-xp,.cc-list-top,.cc-sync,.cc-page) button {
+.cc :where(.cc-strip,.cc-tabs,.cc-card,.cc-xp) button {
   min-height:44px; padding:6px 12px; border:1px solid var(--line); border-radius:4px; background:transparent; color:var(--accent);
   font:inherit; cursor:pointer;
 }
@@ -48,7 +48,7 @@
 .cc-ticks { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:0 12px; margin:6px 0; }
 .cc-ticks label, .cc-home { display:flex; align-items:center; gap:10px; min-height:44px; }
 .cc input[type=checkbox] { flex:none; width:22px; height:22px; margin:0; accent-color:var(--accent); color-scheme:dark; }
-.cc-xp input:not([type=checkbox]), .cc-notes :is(textarea,input) {
+.cc-xp input:not([type=checkbox]) {
   display:block; width:100%; box-sizing:border-box; margin:4px 0 12px; padding:10px; border:1px solid var(--line); border-radius:4px;
   background:var(--base); color:var(--ink); font:inherit; line-height:1.5;
 }
@@ -65,53 +65,10 @@
 /* The full sheet brings its own spacing. */
 .cc-sheet { margin:0 -14px; }
 
-/* The DM's notes: the list of folders and notes, and the note that is open. */
-.cc-notes { position:relative; }
-.cc-notes textarea { min-height:45dvh; margin:0; resize:vertical; }
-.cc .cc-list { display:none; flex-direction:column; padding:10px 0; background:var(--card); border:1px solid var(--line); }
-.cc .cc-list[data-open] { display:flex; position:fixed; z-index:30; inset:0 auto 0 0; width:min(320px,86vw);
-  padding-top:max(10px,env(safe-area-inset-top)); padding-bottom:max(10px,env(safe-area-inset-bottom)); box-sizing:border-box; }
-.cc-shade { position:fixed; z-index:29; inset:0; background:#000a; }
-.cc-list-top { display:flex; gap:6px; padding:0 10px 10px; }
-.cc-list-top button { flex:1; white-space:nowrap; }
-.cc .cc-list-top .cc-close { flex:none; width:44px; padding:0; }
-.cc-tree { flex:1 1 auto; min-height:120px; overflow-y:auto; overscroll-behavior:contain; padding-bottom:36px; border-top:1px solid var(--line); -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
-.cc-row { position:relative; display:flex; }
-.cc-row > button { min-height:42px; border:0; background:transparent; color:var(--ink); font:inherit; cursor:pointer; }
-.cc-row > button:first-child { flex:1; min-width:0; padding:4px 6px 4px calc(12px + var(--depth)*18px); text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.cc-row > button:first-child span { color:var(--accent); }
-.cc-row > button:first-child span:not(:empty) { margin-right:7px; }
-.cc-row:has([aria-current]) { background:#c8a84b26; }
-.cc-row [aria-current] { font-weight:700; color:var(--accent); }
-.cc-row .cc-fold { flex:none; width:42px; padding:0; font-size:18px; color:var(--accent); }
-.cc-row .cc-fold[aria-expanded=false] { transform:rotate(-90deg); }
-.cc-row[data-held] { opacity:.4; }
-.cc-row[data-drop=into] { background:#c8a84b40; box-shadow:inset 0 0 0 2px var(--accent); }
-.cc-row[data-drop=before]::before, .cc-row[data-drop=after]::before, .cc-tree[data-end]::after {
-  content:''; position:absolute; z-index:1; left:calc(12px + var(--depth,0)*18px); right:8px; height:3px; border-radius:2px; background:var(--accent); pointer-events:none; }
-.cc-row[data-drop=before]::before { top:-1px; } .cc-row[data-drop=after]::before { bottom:-1px; }
-.cc-tree[data-end]::after { position:static; display:block; margin:0 8px 0 12px; }
-.cc-dragging, .cc-dragging * { cursor:grabbing !important; }
-.cc-ghost { position:fixed; z-index:40; max-width:220px; padding:6px 12px; transform:translate(12px,-50%); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-  background:var(--base); border:1px solid var(--accent); border-radius:4px; color:var(--accent); pointer-events:none; }
-.cc-list details { flex:none; max-height:30%; overflow-y:auto; padding:0 12px; border-top:1px solid var(--line); }
-.cc-list summary { min-height:42px; line-height:42px; color:var(--dim); cursor:pointer; }
-.cc-list details p { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:0; }
-.cc-list details button { min-height:42px; border:0; background:transparent; color:var(--accent); font:inherit; cursor:pointer; }
-.cc-sync { flex:none; padding:10px 12px 0; border-top:1px solid var(--line); }
-.cc-sync p { margin:0 0 8px; font-size:14px; color:var(--dim); }
-.cc-sync button { width:100%; }
-.cc-page { min-width:0; }
-.cc-page-top { display:flex; gap:8px; margin-bottom:10px; }
-.cc-page-top .cc-show { flex:none; width:44px; padding:0; }
-.cc .cc-page-top input { margin:0; font-family:Cinzel,serif; font-size:17px; color:var(--accent); }
-.cc-page-foot { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
-.cc-page-foot label { display:flex; align-items:center; gap:8px; min-width:0; color:var(--dim); white-space:nowrap; }
-.cc-page-foot select { min-width:0; max-width:220px; min-height:44px; padding:6px; border:1px solid var(--line); border-radius:4px; background:var(--base); color:var(--ink); font:inherit; }
-@media (min-width:700px) {
-  .cc-notes { display:grid; grid-template-columns:minmax(200px,260px) minmax(0,1fr); gap:14px; align-items:start; }
-  .cc .cc-list, .cc .cc-list[data-open] { display:flex; position:static; width:auto; height:max(420px,70dvh); padding:10px 0; box-sizing:border-box; }
-  .cc .cc-shade, .cc .cc-show, .cc .cc-close { display:none; }
-  .cc-row > button { min-height:32px; padding-top:2px; padding-bottom:2px; }
-}
-@media (min-width:700px) and (pointer:coarse) { .cc-row > button { min-height:42px; } }
+/* The DM's notes. The list is beside the note, or slides in over the whole app where there is no room for both. */
+.cc .notes textarea { min-height:45dvh; resize:vertical; }
+.cc .notes-list { position:fixed; z-index:30; inset:0 auto 0 0; width:min(320px,86vw); padding-top:max(10px,env(safe-area-inset-top)); padding-bottom:max(10px,env(safe-area-inset-bottom)); }
+.cc .notes-shade { position:fixed; z-index:29; inset:0; }
+.cc .notes-wide { display:grid; grid-template-columns:minmax(200px,260px) minmax(0,1fr); gap:14px; align-items:start; }
+.cc .notes-wide .notes-list { position:static; width:auto; height:max(420px,70dvh); padding:10px 0; }
+@media (min-width:700px) and (pointer:fine) { .cc .notes-row > button { min-height:32px; padding-top:2px; padding-bottom:2px; } }
