@@ -288,7 +288,7 @@ export default function RecordingBar({ style }) {
         {kind === 'missed' && <RecButton compact solid disabled={busy} onClick={run(() => joinRecording(entry.id))}>Join again</RecButton>}
       </div>
       {notice && <div role="alert" style={{ color: G.textDim, fontSize: 13, marginTop: 2 }}>{notice}</div>}
-      {on && state.teaching && <Teach view={view} phone={phone} uid={state.uid} />}
+      {on && !entry?.waiting && state.teaching && <Teach view={view} phone={phone} uid={state.uid} />}
       {state.who && asked && <Who entry={entry} />}
       {leaving && here && <Leave entry={entry} waiting={kind === 'waiting'} onClose={() => setLeaving(false)} />}
     </section>
