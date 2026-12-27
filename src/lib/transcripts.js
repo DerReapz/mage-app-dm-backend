@@ -126,12 +126,12 @@ export async function startRecording(sessionId) {
   const { microphone } = await Recorder.allow();
   if (microphone !== 'granted') throw new Error('Recording needs the microphone. Allow it, then start again.');
   const id = await rpc('ask_to_record', { p_session: sessionId });
+  askLater(id); // whoever starts it need not be asked as well
   const started = (await recordings()).find((t) => t.id === id);
   if (started && !('asks' in started)) {
     await rpc('end_transcript', { p_transcript: id });
     throw new Error('Run database update 034 again. An older update that ran after it undid a part of it.');
   }
-  askLater(id); // whoever starts it need not be asked as well
   await joinRecording(id);
   set({ who: !!state.list.find((t) => t.id === id)?.waiting });
 }
