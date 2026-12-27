@@ -5,6 +5,8 @@ import { Card, Label, Toast } from './SharedUI.jsx';
 import BattlemapLibraryModal from './BattlemapLibraryModal.jsx';
 import Satellite from '../satellite/Satellite.jsx';
 import { firstView, readSatellite } from '../satellite/satellite.js';
+import GoogleMap from '../google/GoogleMap.jsx';
+import { googleMap } from '../google/google.js';
 
 const COLORS = ['#c8a84b', '#c03030', '#5cad8f', '#7ab8c8', '#c4a0e8', '#e8d9b0', '#080808'];
 const THICKNESSES = [2, 4, 8, 14];
@@ -49,6 +51,7 @@ export default function BattlemapPanel({ sessionId }) {
   const [library,  setLibrary]  = useState(false); // library modal
   const [, bumpHistory] = useState(0);
   const satellite = !!(map?.satellite && info?.key);
+  const [google,   setGoogle]   = useState(null); // null without a Google key, or whether it is open here
   const satelliteView = useRef(null);    // where this phone looks on the satellite view
 
   const wrapperRef = useRef(null);
@@ -422,6 +425,11 @@ export default function BattlemapPanel({ sessionId }) {
   };
   useEffect(() => { loadSatellite(); }, [sessionId, !!map?.satellite]);
 
+  // Optional, and only on this phone. In src/google.
+  useEffect(() => {
+    googleMap(supabase, sessionId).then(({ ready }) => setGoogle(ready ? false : null), () => {});
+  }, [sessionId]);
+
   const saveSatellite = async (satellite) => {
     const { data, error } = await supabase.from('battlemaps')
       .update({ satellite, updated_by: me.id }).eq('id', map.id).select(MAP).single();
@@ -609,6 +617,8 @@ export default function BattlemapPanel({ sessionId }) {
         </div>
       </div>
 
+      {google && <GoogleMap sessionId={sessionId} isDM={isDM} onClose={() => setGoogle(false)} />}
+      <div style={{ display: google ? 'none' : 'block' }}>
       {/* Toolbar */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
         {!satellite && <>
@@ -681,6 +691,14 @@ export default function BattlemapPanel({ sessionId }) {
               }}>🛰 SATELLITE</button>
           );
         })()}
+        {google === false && (
+          <button onClick={() => setGoogle(true)} title="Look around on Google Maps and in Street View. Only you see it"
+            style={{
+              fontFamily: 'Cinzel,serif', fontSize: 10, letterSpacing: '.12em',
+              border: `1px solid ${G.gold}66`, borderRadius: 3, background: 'transparent',
+              color: G.goldDim, padding: '5px 10px', cursor: 'pointer',
+            }}>🌐 GOOGLE MAPS</button>
+        )}
 
         {(() => {
           const locked   = !!map?.background_locked;
@@ -826,6 +844,8 @@ export default function BattlemapPanel({ sessionId }) {
             : 'Drag to erase strokes you drew. Use thickness for the eraser size.') :
           'Draw on the map. Tokens stay on top.')}
       </div>}
+
+      </div>
 
       {adding && (
         <AddTokenModal

@@ -1,4 +1,4 @@
-import { chartName, describeCharacter, sessionCharacters } from '../lib/characterEdition.js';
+import { characterSummary, chartName, describeCharacter, sessionCharacters } from '../lib/characterEdition.js';
 import { useEffect, useRef, useState } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
@@ -8,9 +8,12 @@ import RewardsPanel from '../components/RewardsPanel.jsx';
 import { useTabs } from '../lib/backButton.js';
 import StoryLogPanel from '../components/StoryLogPanel.jsx';
 import DiceLogPanel from '../dice/DiceLogPanel.jsx';
+import CommandCentre from '../command/CommandCentre.jsx';
+import { useNotebook } from '../command/useNotebook.js';
 import BattlemapPanel from '../components/BattlemapPanel.jsx';
 
 const TABS = [
+  { id: 'command',   label: 'Command',    icon: '◈' },
   { id: 'chars',     label: 'Characters', icon: '⬟' },
   { id: 'rewards', label: 'Rewards', icon: '✦' },
   { id: 'chronicle', label: 'Chronicle',  icon: '✒' },
@@ -20,9 +23,8 @@ const TABS = [
 
 // Tabs share a wide screen evenly. When they do not fit, because the screen is
 // small or the text is large, the bar scrolls sideways, as in the player app.
-function TabBar({ active, previous, onChange }) {
+function TabBar({ bar, active, previous, onChange }) {
   const G = useTheme();
-  const bar = useRef(null);
   useEffect(() => {
     bar.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [active]);
@@ -59,7 +61,9 @@ function TabBar({ active, previous, onChange }) {
   );
 }
 
+// Coming back from a sheet returns to the same tab. A chronicle opens on the command centre.
 const LAST_TAB_PREFIX = 'mage_dm_session_tab_';
+export const startAtCommand = (sessionId) => localStorage.removeItem(LAST_TAB_PREFIX + sessionId);
 
 export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpenChart }) {
   const G = useTheme();
@@ -67,8 +71,10 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
   const [loading, setLoading] = useState(true);
   const [toast,   setToast]   = useState('');
   const [tab, setTab, previousTab] = useTabs(
-    () => localStorage.getItem(LAST_TAB_PREFIX + session.id) || 'chars',
+    () => localStorage.getItem(LAST_TAB_PREFIX + session.id) || 'command',
   );
+  const bar = useRef(null);
+  const notebook = useNotebook(session);
 
   const toast2 = (m, ms = 3000) => { setToast(m); setTimeout(() => setToast(''), ms); };
 
@@ -114,7 +120,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
         onBack={onBack}
       />
 
-      <TabBar active={tab} previous={previousTab} onChange={selectTab} />
+      <TabBar bar={bar} active={tab} previous={previousTab} onChange={selectTab} />
 
       {/* Tab body. Chronicle stays mounted (display:none) so realtime subscription
           and debounced saves survive a tab switch. */}
@@ -129,10 +135,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
         {rows.map((r) => {
           const { name, supported, label } = describeCharacter(r);
           const s = supported ? r.sheet : {};
-          const mummy = r.edition_id === 'mummy-the-resurrection';
-          const werewolf = r.edition_id === 'werewolf-the-apocalypse-2e';
-          const trad  = (werewolf ? s.identity?.tribe : mummy ? s.identity?.amenti : s.identity?.tradition) || '—';
-          const arete = werewolf ? s.rank : mummy ? s.balance : Number.isInteger(s.arete) ? s.arete : (s.arete || []).filter(Boolean).length;
+          const { group, rating } = supported ? characterSummary(r) : {};
           const dmg   = (s.health || []).filter((v) => v > 0).length;
           const max   = (s.health || []).length || 15;
           const ts    = r.updated_at ? new Date(r.updated_at).toLocaleString() : '';
@@ -147,10 +150,10 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
                 </div>
                 <div style={{ color: G.textDim, overflowWrap: 'anywhere' }}>{label}</div>
                 {supported ? <>
-                <div style={{ fontSize: 13, color: G.textDim, marginTop: 3 }}>{trad}</div>
+                <div style={{ fontSize: 13, color: G.textDim, marginTop: 3 }}>{group}</div>
                 <div style={{ display: 'flex', gap: 14, marginTop: 6, flexWrap: 'wrap' }}>
                   <span style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: G.goldDim }}>
-                    {werewolf ? 'RANK' : mummy ? 'BALANCE' : 'ARETE'}&nbsp;{arete}
+                    {rating}
                   </span>
                   <span style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: dmg > 0 ? G.red : G.goldDim }}>
                     HEALTH&nbsp;{max - dmg}/{max}
@@ -176,6 +179,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
         <BattlemapPanel sessionId={session.id} />
       </div>
 
+      {tab === 'command' && <CommandCentre key={session.id} session={session} rows={rows} loading={loading} refresh={load} bar={bar} notebook={notebook} />}
       {tab === 'dice' && <div style={{ padding: '14px 16px 0' }}><DiceLogPanel sessionId={session.id} dmId={session.dm_id}
         empty="No rolls yet. Your rolls show here, and those of players on the sheet they share with this chronicle." /></div>}
       {tab === 'rewards' && <RewardsPanel key={session.id} session={session} rows={rows} loading={loading} refresh={load}/>}

@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTheme } from './context/ThemeContext.jsx';
 import { useAppUpdates } from './components/AppUpdates.jsx';
 import RecordingBar, { useRecordingFeed } from './components/RecordingBar.jsx';
 import { Toast } from './components/SharedUI.jsx';
 import { useBackup } from './components/useBackup.js';
 import { supabase } from './lib/supabase.js';
+import { homeChronicle } from './lib/home.js';
 import { sessionCharacters } from './lib/characterEdition.js';
 import LoginScreen          from './screens/LoginScreen.jsx';
 import SessionsListScreen   from './screens/SessionsListScreen.jsx';
-import SessionDetailScreen  from './screens/SessionDetailScreen.jsx';
+import SessionDetailScreen, { startAtCommand } from './screens/SessionDetailScreen.jsx';
 import CharacterSheetView   from './screens/CharacterSheetView.jsx';
 import DmRoller             from './dice/DmRoller.jsx';
 import CabalScreen          from './screens/CabalScreen.jsx';
@@ -47,6 +48,15 @@ function Screens({ onUser, backup }) {
   }, []);
 
   useEffect(() => { onUser(user?.id || null); }, [user?.id]);
+
+  const openSession = (s) => { startAtCommand(s.id); setSession(s); };
+  // A DM can choose to start on a chronicle's command centre. Only when the app opens.
+  const started = useRef(false);
+  useEffect(() => {
+    if (!user?.id || started.current) return;
+    started.current = true;
+    homeChronicle(supabase, user.id).then((s) => { if (s) setSession((now) => { if (now) return now; startAtCommand(s.id); return s; }); }, () => {});
+  }, [user?.id]);
 
   // Keep an open sheet live. The roster, which has its own subscription, is
   // unmounted while a sheet is shown.
@@ -111,7 +121,7 @@ function Screens({ onUser, backup }) {
       user={user}
       updates={updates}
       backup={backup}
-      onOpenSession={(s) => setSession(s)}
+      onOpenSession={openSession}
       onSignOut={() => setUser(null)}
     />
   );
