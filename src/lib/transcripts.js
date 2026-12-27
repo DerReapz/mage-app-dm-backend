@@ -5,7 +5,7 @@ import { inRecording, recordingView } from './recordingView.js';
 
 // Recordings under way, and this phone's part in them. The Android side listens
 // and sends speech by itself. The database waits until everyone has accepted, and
-// decides who spoke. See migrations 019, 020 and 023.
+// decides who spoke. See migrations 019, 020 and 034.
 // Keep this file identical in the player and DM apps.
 const Recorder = registerPlugin('Recorder');
 export const canRecord = () => Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('Recorder');
@@ -24,7 +24,7 @@ export function subscribeRecording(tell) { listeners.add(tell); return () => lis
 export const transcriptsMissing = (error) => ['42P01', 'PGRST202', 'PGRST205'].includes(error?.code);
 export function transcriptError(error) {
   if (transcriptsMissing(error)) return /ask_to_record|answer_recording|mark_absent/.test(error.message)
-    ? 'Recording needs database update 023.' : 'Transcripts need database update 019.';
+    ? 'Recording needs database update 034.' : 'Transcripts need database update 019.';
   if (error?.code || error?.message === 'microphone') return error.message;
   return error?.message && !/fetch|network/i.test(error.message) ? error.message : 'No connection. Check it and try again.';
 }
@@ -129,7 +129,7 @@ export async function startRecording(sessionId) {
   const started = (await recordings()).find((t) => t.id === id);
   if (started && !('asks' in started)) {
     await rpc('end_transcript', { p_transcript: id });
-    throw new Error('Run database update 023 again. An older update that ran after it undid a part of it.');
+    throw new Error('Run database update 034 again. An older update that ran after it undid a part of it.');
   }
   askLater(id); // whoever starts it need not be asked as well
   await joinRecording(id);

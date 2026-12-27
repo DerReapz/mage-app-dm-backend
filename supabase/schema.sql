@@ -468,7 +468,7 @@ alter publication supabase_realtime add table public.battlemap_tokens;
 insert into storage.buckets (id, name, public) values ('battlemaps', 'battlemaps', true)
   on conflict (id) do nothing;
 -- Only the people in a chronicle can list, add or delete its pictures, and only the DM
--- those of the library (see migrations/023_wait_for_everyone.sql).
+-- those of the library (see migrations/034_wait_for_everyone.sql).
 create or replace function public.may_use_map_picture(p_name text,p_delete boolean default false) returns boolean
 language sql stable security definer set search_path='' as $$
   select exists(select from public.game_sessions g where g.id::text=split_part(p_name,'/',1) and (g.dm_id=auth.uid()

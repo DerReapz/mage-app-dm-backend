@@ -1,7 +1,7 @@
 -- Requires 021. Safe to re-run.
 -- 1. Mage writes nothing down until every player in the chronicle has accepted being
 --    recorded. A player who withdraws stops it for the whole table. Recordings started
---    with a version of Mage DM before 2.4.5 do not ask. See supabase/TRANSCRIPTS.md.
+--    with a version of Mage DM before 2.4.24 do not ask. See supabase/TRANSCRIPTS.md.
 -- 2. Only the people in a chronicle can list, add or delete its map pictures. Before,
 --    every account could, for all chronicles.
 -- 3. Joining a chronicle takes the invite code. Before, its internal id was enough.
@@ -65,7 +65,7 @@ begin
 end $$;
 
 -- On the table, so that running 019 or 020 again cannot write anything down without
--- everyone's yes. Mage would then wait until 023 has run again as well.
+-- everyone's yes. Mage would then wait until 034 has run again as well.
 create or replace function public.check_consent() returns trigger
 language plpgsql security definer set search_path='' as $$
 begin
@@ -138,7 +138,7 @@ begin
   perform public.settle_recording(t.id);
 end $$;
 
--- As in 020. Whoever joins has accepted, also in older apps, which do not ask as 023 does.
+-- As in 020. Whoever joins has accepted, also in older apps, which do not ask as 034 does.
 create or replace function public.join_transcript(p_transcript uuid) returns text
 language plpgsql security definer set search_path='' as $$
 declare
@@ -330,4 +330,4 @@ grant execute on function public.ask_to_record(uuid,text),public.answer_recordin
 notify pgrst, 'reload schema';
 commit;
 
-select 'Mage now waits until everyone has accepted being recorded.' as "Update 023 is installed";
+select 'Mage now waits until everyone has accepted being recorded.' as "Update 034 is installed";

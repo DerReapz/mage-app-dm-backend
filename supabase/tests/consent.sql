@@ -1,4 +1,4 @@
--- Rules of migration 023: Mage writes nothing down until everyone in the chronicle has
+-- Rules of migration 034: Mage writes nothing down until everyone in the chronicle has
 -- accepted. Disposable, empty database only. Rolls everything back.
 \set ON_ERROR_STOP on
 begin;

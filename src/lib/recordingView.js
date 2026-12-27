@@ -30,7 +30,7 @@ const URGENT = ['ask', 'missed', 'unanswered', 'waiting', 'declined', 'none'];
 function outside(entry, { uid, phone, later }, native) {
   const me = entry.people.find((p) => p.id === uid), closed = later.includes(entry.id);
   const is = (kind, notice = '') => ({ kind, entry, notice });
-  // Recordings by a DM app before 2.4.5 do not ask everyone.
+  // Recordings by a DM app before 2.4.24 do not ask everyone.
   const player = entry.asks && !entry.dm;
   if (player && !entry.answer) return is(closed ? 'unanswered' : 'ask');
   if (player && entry.answer !== 'yes') return is(entry.answer === 'no' ? 'declined' : 'none');

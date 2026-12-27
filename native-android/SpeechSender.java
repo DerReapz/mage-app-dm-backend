@@ -19,7 +19,7 @@ import org.json.JSONObject;
 
 // Reports how loud the speech this phone heard was, learns which stretches are
 // its owner's, and sends only those. Everything else is deleted. Without a
-// connection it keeps both and catches up later. See migrations 019, 020 and 023.
+// connection it keeps both and catches up later. See migrations 019, 020 and 034.
 // Keep this file identical in the player and DM apps.
 class SpeechSender {
   static class Refused extends IOException { Refused(String message) { super(message); } }

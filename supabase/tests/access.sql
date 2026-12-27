@@ -1,4 +1,4 @@
--- Rules of migration 023: only the people in a chronicle reach its map pictures, and
+-- Rules of migration 034: only the people in a chronicle reach its map pictures, and
 -- joining takes the invite code. Disposable, empty database only. Rolls everything back.
 \set ON_ERROR_STOP on
 begin;

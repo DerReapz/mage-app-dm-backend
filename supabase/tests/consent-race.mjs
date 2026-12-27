@@ -3,7 +3,7 @@
 // Everything is logged in the order in which the database took it. Played back, the log must
 // show that nothing went to the speech service that was said before everyone had agreed or
 // after someone withdrew, and that a line on its way when someone withdrew is not written down.
-// Disposable database with migrations up to 023 only. Needs the "pg" package:
+// Disposable database with migrations up to 034 only. Needs the "pg" package:
 //   DB=postgres://postgres@127.0.0.1/test node supabase/tests/consent-race.mjs
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

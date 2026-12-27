@@ -183,5 +183,5 @@ values ('battlemaps', 'battlemaps', true)
 on conflict (id) do nothing;
 
 -- The pictures load by their public links. Who may add, list and delete them is in
--- 023_wait_for_everyone.sql, which replaces the rules that were here. They let every
+-- 034_wait_for_everyone.sql, which replaces the rules that were here. They let every
 -- account change the pictures of all chronicles.

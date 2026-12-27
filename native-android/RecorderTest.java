@@ -424,7 +424,7 @@ public class RecorderTest {
     assertTrue(ended.ended && ended.finished);
   }
 
-  // What the server adds while someone at the table has not accepted. See migration 023.
+  // What the server adds while someone at the table has not accepted. See migration 034.
   private static final String WAIT = ",\"hold\":true,\"wait\":2000";
 
   @Test public void aWaitingPhoneHoldsNobodyUp() throws Exception {
