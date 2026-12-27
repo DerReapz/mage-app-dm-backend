@@ -8,7 +8,7 @@ async function init(){
  await exec(`create schema auth;create role authenticated nologin;create role anon nologin;
  create table auth.users(id uuid primary key);
  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true),'')::uuid $$;
- create schema storage; create table storage.buckets(id text primary key,name text,public boolean);create table storage.objects(bucket_id text);
+ create schema storage; create table storage.buckets(id text primary key,name text,public boolean);create table storage.objects(bucket_id text,name text);
  create publication supabase_realtime;`)
  await exec(readFileSync(new URL('../schema.sql', import.meta.url),'utf8'))
  await exec("grant usage on schema auth,public to authenticated; grant select,update,insert,delete on all tables in schema public to authenticated;")

@@ -1,5 +1,6 @@
-// The DM's notes as a tree. Rows are { subject, kind, title, parent, position, removed }, and
+// Notes as a tree. Rows are { subject, kind, title, parent, position, removed }, and
 // `parent` is the subject of the folder or note it is under, or null at the top level.
+// Keep this file identical in the player and DM apps.
 
 const order = (a, b) => a.position - b.position || (a.subject < b.subject ? -1 : 1);
 

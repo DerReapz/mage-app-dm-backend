@@ -16,7 +16,7 @@ export function Popup({ title, close, children }) {
     // Chrome closes a dialog on a second Escape whatever we answered to the first.
     onClose={() => { if (ref.current && !ref.current.open) ref.current.showModal(); }}
     style={{ background: '#191819', color: '#ebe6db', border: '1px solid #aa9361', borderRadius: 10, margin: 'auto',
-      width: 'min(390px, 90vw)', maxHeight: '85dvh', padding: 20, boxSizing: 'border-box',
+      width: 'min(390px, 90%)', maxHeight: '85%', padding: 20, boxSizing: 'border-box',
       fontSize: 16, lineHeight: 1.4, overflowWrap: 'anywhere', boxShadow: '0 0 0 100vmax #000a' }}>
     <h2 style={{ fontSize: 21, margin: '0 0 10px', color: '#f8dfac' }}>{title}</h2>
     {children}

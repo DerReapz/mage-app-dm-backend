@@ -14,16 +14,23 @@ import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.media.AudioRecord;
+import android.os.PowerManager;
 import android.webkit.WebView;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -33,7 +40,9 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowAudioRecord;
 import org.robolectric.shadows.ShadowNotificationManager;
+import org.robolectric.shadows.ShadowPowerManager;
 import org.robolectric.shadows.ShadowWebView;
 
 // Keep this file identical in the player and DM apps.
@@ -43,13 +52,27 @@ public class RecorderTest {
   private static final Random random = new Random(1);
   private static File folder;
   private static JSONObject job;
+  private static final Set<AudioRecord> mics = Collections.synchronizedSet(new HashSet<>()); // that were listened to
 
   @Before public void setUp() throws Exception {
     RecorderService.recorder = null;
     RecorderService.lost = "";
+    RecorderService.changed = () -> { };
+    mics.clear();
+    ShadowAudioRecord.setSourceProvider(mic -> {
+      mics.add(mic);
+      return new ShadowAudioRecord.AudioRecordSource() {
+        @Override public int readInShortArray(short[] to, int at, int size, boolean blocking) {
+          try { Thread.sleep(20); } catch (InterruptedException e) { /* carry on */ }
+          return size;
+        }
+      };
+    });
     folder = new File(RuntimeEnvironment.getApplication().getNoBackupFilesDir(), "speech");
     job = new JSONObject().put("url", "https://x.supabase.co").put("key", "k").put("pass", "secret").put("transcript", "t");
   }
+
+  @After public void tearDown() { if (RecorderService.recorder != null) RecorderService.recorder.discard(); }
 
   // A buzz with overtones, like a voice, over a little noise.
   private static short[] voice(double hz, double loud, int part) {
@@ -188,13 +211,16 @@ public class RecorderTest {
   }
 
   private static class Fake extends SpeechSender {
-    long time = 1_700_000_000_000L, ahead = 60_000, there, back; // of a round trip
+    volatile long time = 1_700_000_000_000L;
+    long ahead = 60_000, there, back; // of a round trip
     final List<String> calls = new ArrayList<>();
     final List<byte[]> sent = new ArrayList<>();
-    JSONObject last;
+    volatile JSONObject last;
     JSONArray spans = new JSONArray();
-    String status = "active", upload = "{\"state\":\"done\"}", more = "";
-    int code = 200, uploadCode = 200;
+    volatile String status = "active", more = "";
+    String upload = "{\"state\":\"done\"}";
+    volatile int code = 200;
+    int uploadCode = 200;
     long decided;
     Fake() { super(RecorderTest.job, folder); }
     @Override protected long clock() { return time; }
@@ -206,7 +232,7 @@ public class RecorderTest {
       try { last = new JSONObject(new String(body)); } catch (Exception e) { throw new IOException(e); }
       if (path.endsWith("speech_save")) return new Answer(204, "", time, time);
       long asked = time, now = asked + there + ahead;
-      time += there + back;
+      if (there + back > 0) time += there + back; // or a test on another thread would lose its own change
       return new Answer(code, code == 200 ? "{\"now\":" + now + ",\"status\":\"" + status + "\",\"decided\":" + decided
         + ",\"end\":" + (decided + (status.equals("ended") ? 0 : 6)) + ",\"spans\":" + spans + more + "}" : "{\"code\":\"28000\"}", asked, time);
     }
@@ -398,6 +424,63 @@ public class RecorderTest {
     assertTrue(ended.ended && ended.finished);
   }
 
+  // What the server adds while someone at the table has not accepted. See migration 034.
+  private static final String WAIT = ",\"hold\":true,\"wait\":2000";
+
+  @Test public void aWaitingPhoneHoldsNobodyUp() throws Exception {
+    Fake sender = new Fake();
+    sender.more = WAIT;
+    sender.report();
+    JSONObject report = sender.report();
+    assertEquals("on", report.getString("p_state"));
+    assertEquals("there is nothing to wait for", 0, sender.frame() - report.getLong("p_upto"), 1);
+    sender.more = "";
+    report = sender.report();
+    assertEquals("not yet", 0, sender.frame() - report.getLong("p_upto"), 1);
+    assertEquals("Mage waits until this phone has heard something", sender.closedFrame(), sender.report().getLong("p_upto"));
+    assertTrue(sender.closedFrame() < sender.frame() - 100);
+  }
+
+  @Test public void forgetsWhatItHeardWhenMageWaits() throws Exception {
+    Fake sender = new Fake();
+    sender.report();
+    long at = sender.frame();
+    for (int i = 0; i < 100; i++) sender.store.put(at + i, voice(100, 0.1, i));
+    sender.code = 0; // offline while someone withdraws
+    sender.hear(3000, false);
+    sender.code = 200;
+    sender.more = WAIT;
+    sender.report();
+    assertEquals("no sound", 0, folder.list().length);
+    assertEquals("nor how loud it was", 0, sender.report().getJSONArray("p_levels").length());
+    sender.store.put(at, voice(100, 0.1, 0)); // the microphone was still closing
+    sender.report();
+    assertEquals(0, folder.list().length);
+    sender.more = "";
+    sender.report();
+    sender.store.put(sender.frame(), voice(100, 0.1, 0));
+    sender.report();
+    assertEquals("what follows is kept again", 1, folder.list().length);
+  }
+
+  @Test public void asksAgainSoonAfterAFailureWhileItWaits() throws Exception {
+    for (boolean waits : new boolean[] { true, false }) {
+      Fake sender = new Fake();
+      sender.more = waits ? WAIT : "";
+      for (int i = 0; i < 6; i++) sender.report(); // sets its clock first
+      sender.code = 0;
+      try { sender.report(); throw new AssertionError("should fail"); } catch (IOException e) { /* offline */ }
+      sender.code = 200;
+      int before = sender.calls.size();
+      sender.time += 2900;
+      sender.tick();
+      assertEquals(before, sender.calls.size());
+      sender.time += 100;
+      sender.tick();
+      assertEquals("everyone may have accepted by now", before + (waits ? 1 : 0), sender.calls.size());
+    }
+  }
+
   @Test(expected = SpeechSender.Refused.class) public void stopsWhenItsPassIsRefused() throws Exception {
     Fake sender = new Fake();
     sender.code = 403;
@@ -422,15 +505,15 @@ public class RecorderTest {
     int before = sender.calls.size();
     for (int i = 0; i < 8; i++) { sender.time += 500; sender.tick(); }
     assertEquals("asks again at once, but not for ever", before + 4, sender.calls.size());
-    assertEquals(sender.time + sender.ahead, sender.now(), 5);
+    assertEquals(0, sender.now() - sender.time - sender.ahead, 5);
     sender.there = 400;
     sender.report();
-    assertEquals("ignores slow answers", sender.time + sender.ahead, sender.now(), 5);
+    assertEquals("ignores slow answers", 0, sender.now() - sender.time - sender.ahead, 5);
     sender.there = 90; // on another network, while the clocks drift apart
     sender.back = 80;
     sender.ahead += 120;
     for (int i = 0; i < 120; i++) sender.report();
-    assertEquals("but not for ever", sender.time + sender.ahead, sender.now(), 5);
+    assertEquals("but not for ever", 0, sender.now() - sender.time - sender.ahead, 5);
   }
 
   // Phones are only comparable if their quarter seconds are the same ones.
@@ -581,8 +664,11 @@ public class RecorderTest {
     new SpeechStore(folder).put(5, voice(100, 0.1, 0));
     RecorderService service = restarted(null);
     RecorderService.Recorder back = RecorderService.recorder;
-    assertTrue(back.listening() && !back.stopped && !back.paused);
+    assertTrue("first asks whether everyone still agrees", !back.listening() && !back.stopped && !back.paused);
     assertNotNull("with its notification", Shadows.shadowOf(service).getLastForegroundNotification());
+    back.sender.hold = false; // the server says so
+    back.listen();
+    assertTrue(back.listening());
     assertTrue("keeps what was not sent", back.sender.store.has(5, 5));
     assertEquals("", RecorderService.lost);
 
@@ -592,6 +678,8 @@ public class RecorderTest {
     restarted(null);
     RecorderService.Recorder paused = RecorderService.recorder;
     assertTrue(paused != back && paused.paused && !paused.stopped);
+    paused.sender.hold = false;
+    paused.listen();
     assertFalse(paused.listening());
     paused.pause(false);
     assertTrue(paused.listening());
@@ -638,6 +726,177 @@ public class RecorderTest {
     RecorderService.begin(app, job);
     assertEquals("joining again clears it", 0, notices.size());
     RecorderService.recorder.discard();
+  }
+
+  private interface Check { boolean ok() throws Exception; }
+  private static void soon(String what, Check check) throws Exception {
+    for (int i = 0; i < 500 && !check.ok(); i++) Thread.sleep(10);
+    assertTrue(what, check.ok());
+  }
+  // This phone has just joined. Its own threads ask the server, as on a real phone.
+  private static RecorderService joined(Fake sender) {
+    Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.RECORD_AUDIO);
+    RecorderService.recorder = recorder(sender);
+    return restarted(new Intent());
+  }
+  private static String notice(RecorderService service) {
+    Notification notice = Shadows.shadowOf(service).getLastForegroundNotification();
+    StringBuilder text = new StringBuilder(notice.extras.getString(Notification.EXTRA_TITLE) + " | " + notice.extras.getString(Notification.EXTRA_TEXT));
+    for (Notification.Action action : notice.actions) text.append(" | ").append(action.title);
+    return text.toString();
+  }
+  private static final String WAITING = "Waiting for everyone | The microphone is off. | Stop this phone",
+    ON = "Recording this session | Speech becomes a transcript for your chronicle. | Pause | Stop this phone",
+    PAUSED = "Recording paused | The microphone is off. | Resume | Stop this phone";
+
+  @Test public void theMicrophoneStaysOffUntilEveryoneHasAccepted() throws Exception {
+    AtomicInteger changes = new AtomicInteger();
+    RecorderService.changed = changes::incrementAndGet;
+    Fake sender = new Fake();
+    sender.code = 0; // no connection yet
+    RecorderService service = joined(sender);
+    RecorderService.Recorder recorder = RecorderService.recorder;
+    soon("asks the server", () -> !sender.online);
+    assertEquals("Connecting… | The microphone is off. | Stop this phone", notice(service));
+    assertEquals("waiting", Recorder.status().getString("state"));
+
+    sender.more = WAIT;
+    sender.code = 200;
+    sender.time += 8000;
+    soon("says why", () -> notice(service).equals(WAITING));
+    int told = 0;
+    for (int i = 0; i < 5; i++) {
+      int before = sender.calls.size();
+      sender.time += 2000;
+      soon("asks again", () -> sender.calls.size() > before);
+      if (i == 1) told = changes.get();
+    }
+    assertEquals("leaves the app alone meanwhile", told, changes.get());
+    assertEquals("waiting", Recorder.status().getString("state"));
+    assertEquals("the microphone was never on", 0, mics.size());
+
+    int before = changes.get();
+    sender.more = ""; // the last player accepts
+    sender.time += 2000;
+    soon("listens by itself", () -> mics.size() == 1 && recorder.listening());
+    soon("says so", () -> notice(service).equals(ON));
+    soon("also in the app", () -> changes.get() > before);
+    assertEquals("on", Recorder.status().getString("state"));
+
+    sender.more = WAIT; // someone withdraws
+    sender.time += 8000;
+    soon("stops listening", () -> !recorder.listening());
+    soon("says why", () -> notice(service).equals(WAITING));
+    assertEquals("waiting", Recorder.status().getString("state"));
+    sender.more = "";
+    sender.time += 2000;
+    soon("listens again", () -> mics.size() == 2 && recorder.listening());
+  }
+
+  @Test public void aPausedPhoneStaysPausedAfterTheWait() throws Exception {
+    AtomicInteger changes = new AtomicInteger();
+    Fake sender = new Fake();
+    RecorderService service = joined(sender);
+    RecorderService.Recorder recorder = RecorderService.recorder;
+    soon("listens", () -> mics.size() == 1);
+    recorder.pause(true);
+    RecorderService.changed = changes::incrementAndGet;
+    sender.more = WAIT;
+    sender.time += 8000;
+    soon("Mage waits", () -> changes.get() == 1);
+    assertEquals(PAUSED, notice(service));
+    assertEquals("paused", Recorder.status().getString("state"));
+    sender.more = "";
+    sender.time += 2000;
+    soon("everyone has accepted", () -> changes.get() == 2);
+    assertEquals(PAUSED, notice(service));
+    assertFalse(recorder.listening());
+    assertEquals(1, mics.size());
+
+    // Carrying on while Mage waits does not turn the microphone on either.
+    sender.more = WAIT;
+    sender.time += 8000;
+    soon("Mage waits again", () -> changes.get() == 3);
+    recorder.pause(false);
+    assertEquals(WAITING, notice(service));
+    assertEquals("waiting", Recorder.status().getString("state"));
+    assertFalse(recorder.listening());
+    assertEquals(1, mics.size());
+    sender.more = "";
+    sender.time += 2000;
+    soon("listens", () -> mics.size() == 2);
+  }
+
+  @Test public void theVoiceTestWaitsAsWell() throws Exception {
+    Fake sender = new Fake();
+    sender.more = WAIT;
+    joined(sender);
+    RecorderService.Recorder recorder = RecorderService.recorder;
+    recorder.teach(true);
+    assertFalse(recorder.teaching);
+    soon("asks the server", () -> sender.synced);
+    recorder.teach(true);
+    assertFalse(recorder.teaching);
+    sender.more = "";
+    sender.time += 2000;
+    soon("listens", () -> recorder.listening());
+    recorder.teach(true);
+    assertTrue(recorder.teaching);
+    sender.more = WAIT;
+    sender.time += 8000;
+    soon("someone withdraws", () -> !recorder.teaching);
+  }
+
+  // A phone in a pocket would sleep through the last answer otherwise.
+  @Test public void staysAwakeWhileItWaits() throws Exception {
+    Fake sender = new Fake();
+    sender.more = WAIT;
+    joined(sender);
+    RecorderService.Recorder recorder = RecorderService.recorder;
+    soon("asks the server", () -> sender.synced);
+    PowerManager.WakeLock awake = ShadowPowerManager.getLatestWakeLock();
+    assertTrue(awake != null && awake.isHeld());
+    recorder.pause(true);
+    soon("may sleep while paused", () -> !awake.isHeld());
+    recorder.pause(false);
+    soon("stays awake again", awake::isHeld);
+    sender.more = "";
+    sender.time += 2000;
+    soon("listens", () -> mics.size() == 1);
+    assertTrue("the microphone keeps it awake", ShadowPowerManager.getLatestWakeLock().isHeld());
+    soon("which is enough", () -> !awake.isHeld());
+    sender.more = WAIT;
+    sender.time += 8000;
+    soon("stays awake again when someone withdraws", awake::isHeld);
+    recorder.discard();
+    soon("may sleep when it is over", () -> !awake.isHeld());
+  }
+
+  @Test public void aRecordingThatIsOverNeverTurnsTheMicrophoneOn() throws Exception {
+    Fake sender = new Fake();
+    sender.status = "ended";
+    joined(sender);
+    RecorderService.Recorder recorder = RecorderService.recorder;
+    soon("is done", () -> RecorderService.recorder == null);
+    soon("does not listen", () -> !recorder.listening());
+    assertFalse("and never did", "mage:recorder".equals(Shadows.shadowOf(ShadowPowerManager.getLatestWakeLock()).getTag()));
+  }
+
+  @Test public void goesOnWhenAndroidRefusesToChangeTheNotification() throws Exception {
+    Fake sender = new Fake();
+    sender.more = WAIT;
+    joined(sender);
+    RecorderService.Recorder recorder = RecorderService.recorder;
+    soon("asks the server", () -> sender.synced);
+    recorder.service = new RecorderService() { @Override void show() { throw new IllegalStateException("in the background"); } };
+    sender.more = "";
+    sender.time += 2000;
+    soon("listens", () -> mics.size() == 1);
+    int before = sender.calls.size();
+    sender.time += 8000;
+    soon("keeps reporting", () -> sender.calls.size() > before);
+    recorder.pause(true);
+    assertTrue(recorder.paused);
   }
 
   private static ActivityController<MainActivity> app() {

@@ -11,24 +11,63 @@ const PROBLEMS = {
 
 export function problemText(problem) { return Object.hasOwn(PROBLEMS, problem || '') ? PROBLEMS[problem] : ''; }
 
-// kind: none, ask (join?), missed (this phone dropped out), on, paused, sending
-export function recordingView({ uid, list, phone, later }, native) {
-  const entry = list.find((t) => t.id === phone.transcript) || list.find((t) => t.dm) || list[0] || null;
-  if (['on', 'paused'].includes(phone.state)) {
+const ANSWERS = { yes: 'Accepted', no: 'Declined', away: 'Not at the table', absent: 'Not here' };
+export const answerText = (answer) => ANSWERS[answer] || 'No answer yet';
+
+export const inRecording = (phone, id) => phone.transcript === id && ['on', 'paused', 'waiting'].includes(phone.state);
+
+const WAITS = 'Nothing is being recorded until everyone has accepted.';
+// Whom Mage waits for. The server only tells the DM.
+function waitsFor({ asked }) {
+  if (!asked) return WAITS;
+  const names = (answer) => asked.filter((p) => p.answer === answer).map((p) => p.name).join(', ');
+  const no = names('no'), open = names(null);
+  return [no && `Declined: ${no}.`, open && `No answer yet: ${open}.`].filter(Boolean).join(' ');
+}
+
+// What a recording that this phone is not in shows. The most urgent one comes first.
+const URGENT = ['ask', 'missed', 'unanswered', 'waiting', 'declined', 'none'];
+function outside(entry, { uid, phone, later }, native) {
+  const me = entry.people.find((p) => p.id === uid), closed = later.includes(entry.id);
+  const is = (kind, notice = '') => ({ kind, entry, notice });
+  // Recordings by a DM app before 2.4.24 do not ask everyone.
+  const player = entry.asks && !entry.dm;
+  if (player && !entry.answer) return is(closed ? 'unanswered' : 'ask');
+  if (player && entry.answer !== 'yes') return is(entry.answer === 'no' ? 'declined' : 'none');
+  if (native && !closed) {
+    if (!me) return player ? is('missed', 'You accepted, but this phone is not listening.') : is('ask');
+    if (phone.lost === entry.id || (me.state !== 'left' && !me.live))
+      return is('missed', 'This phone stopped listening, so your speech is not being written down.');
+  }
+  return entry.dm && entry.waiting ? is('waiting', waitsFor(entry)) : is('none');
+}
+
+// kind: none, ask (may Mage record you?), unanswered (closed without an answer),
+// declined, missed (this phone does not listen), waiting (until everyone has
+// accepted), on, paused, sending. `asking` is the recording for which someone wants
+// to change their answer.
+export function recordingView(state, native) {
+  const { uid, list, phone, later, asking } = state;
+  const wanted = list.find((t) => t.id === asking);
+  if (wanted) return { kind: 'ask', entry: wanted, notice: '' };
+  if (inRecording(phone, phone.transcript)) {
+    const entry = list.find((t) => t.id === phone.transcript) || null;
+    if (phone.state === 'waiting') {
+      const starting = !!entry && !entry.waiting; // everyone has accepted, but this phone has not heard so yet
+      return { kind: 'waiting', entry, starting, notice: !phone.online ? 'No connection. The microphone stays off until it returns.' : starting ? '' : waitsFor(entry || {}) };
+    }
     const me = entry?.people.find((p) => p.id === uid);
     const notice = phone.silent && phone.state === 'on' ? 'No sound is reaching Mage. Another app may be using the microphone.'
       : !phone.online ? 'No connection. Speech stays on this phone until it returns.'
+      : phone.state === 'paused' && entry?.waiting ? waitsFor(entry)
       : problemText(entry?.problem || phone.problem);
     return { kind: phone.state, entry, notice, taught: !!me?.ready, unsure: !!me?.unsure };
   }
-  if (entry && native && !later.includes(entry.id)) {
-    const me = entry.people.find((p) => p.id === uid);
-    if (!me) return { kind: 'ask', entry, notice: '' };
-    if (phone.lost === entry.id || (me.state !== 'left' && !me.live))
-      return { kind: 'missed', entry, notice: 'This phone stopped listening, so your speech is not being written down.' };
-  }
-  if (phone.state === 'sending' && phone.waiting > 0) return { kind: 'sending', entry, notice: problemText(phone.problem) };
-  return { kind: 'none', entry, notice: '' };
+  const views = [...list].sort((a, b) => b.dm - a.dm).map((t) => outside(t, state, native))
+    .sort((a, b) => URGENT.indexOf(a.kind) - URGENT.indexOf(b.kind));
+  const [first = { kind: 'none', entry: null, notice: '' }] = views;
+  if (first.kind === 'none' && phone.state === 'sending' && phone.waiting > 0) return { ...first, kind: 'sending', notice: problemText(phone.problem) };
+  return first;
 }
 
 export const day = (at) => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
