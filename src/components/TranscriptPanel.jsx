@@ -3,9 +3,9 @@ import { useTheme } from '../context/ThemeContext.jsx';
 import { Toast } from './SharedUI.jsx';
 import { RecButton, RecDialog, useRecording } from './RecordingBar.jsx';
 import { exportTranscript } from '../lib/chronicleExport.js';
-import { clock, day, groupLines, keepLines, mergeLines, problemText, transcriptTitle } from '../lib/recordingView.js';
+import { answerText, clock, day, groupLines, inRecording, keepLines, mergeLines, problemText, transcriptTitle } from '../lib/recordingView.js';
 import {
-  assignLine, canRecord, currentView, deleteLine, deleteTranscript, editLine, endRecording, forgetVoice, joinRecording, listTranscripts,
+  askAgain, assignLine, canRecord, currentView, deleteLine, deleteTranscript, editLine, endRecording, forgetVoice, joinRecording, listTranscripts,
   myVoice, readLines, renameTranscript, speakers, startRecording, transcriptError, watchLines,
 } from '../lib/transcripts.js';
 
@@ -93,7 +93,9 @@ export default function TranscriptPanel({ sessionId, sessionName, isDM, userId }
   const endRef = useRef(null);
   const live = recording.list.find((t) => t.session_id === sessionId);
   const view = currentView(recording);
-  const here = live && recording.phone.transcript === live.id && ['on', 'paused'].includes(recording.phone.state);
+  const here = live && inRecording(recording.phone, live.id);
+  const asked = live?.asks && !isDM; // recordings by older apps do not ask everyone
+  const offered = view.entry?.id === live?.id && ['unanswered', 'declined'].includes(view.kind); // by the bar
 
   const reload = () => listTranscripts(sessionId).then((all) => {
     setList(all); setReadError('');
@@ -169,15 +171,21 @@ export default function TranscriptPanel({ sessionId, sessionName, isDM, userId }
     <div style={{ padding: '10px 12px 16px', color: G.text, fontFamily: 'EB Garamond,serif' }}>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
         {isDM && !live && canRecord() && !recording.missing && <RecButton solid disabled={busy} onClick={run(() => startRecording(sessionId))}>● Start recording</RecButton>}
-        {live && !here && canRecord() && view.kind !== 'missed' && <RecButton solid disabled={busy} onClick={run(() => joinRecording(live.id))}>Join recording</RecButton>}
+        {live && !here && canRecord() && view.kind !== 'missed' && (!asked || live.answer === 'yes') && <RecButton solid disabled={busy} onClick={run(() => joinRecording(live.id))}>Join recording</RecButton>}
         {live && isDM && <RecButton danger disabled={busy} onClick={run(async () => { await endRecording(live.id); await reload(); })}>End recording</RecButton>}
-        {live && <span style={{ color: G.textDim }}>{live.people.filter((p) => p.state !== 'left').length} joined</span>}
+        {live && <span style={{ color: G.textDim }}>{live.waiting ? 'Waiting for everyone' : `${live.people.filter((p) => p.state !== 'left').length} joined`}</span>}
         {!canRecord() && <span style={{ color: G.muted }}>Recording needs the Android app.</span>}
       </div>
+      {asked && !here && !offered && (
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', margin: '0 0 10px' }}>
+          <span>{live.answer ? `Your answer: ${answerText(live.answer)}` : 'Mage is waiting for your answer.'}</span>
+          <RecButton compact solid={!live.answer} onClick={() => askAgain(live.id)}>{live.answer ? 'Change' : 'Answer'}</RecButton>
+        </div>
+      )}
       {isDM && !live && canRecord() && !list?.length && !recording.missing && (
         <p style={{ color: G.muted, margin: '0 0 10px' }}>
-          Each player joins on their own phone, and Mage writes down who says what. Everyone who talks needs a phone on the table, and music has to be quiet.
-          Before you start, tell everyone in the room that they will be recorded.
+          Mage asks every player first, and writes nothing down until everyone has accepted. It cannot ask guests who do not use Mage, so tell them yourself.
+          Everyone who talks needs an Android phone on the table, and music has to be quiet.
         </p>
       )}
       {(error || readError) && <p role="alert" style={{ color: G.red, margin: '0 0 10px' }}>{error || readError}</p>}
@@ -186,14 +194,14 @@ export default function TranscriptPanel({ sessionId, sessionName, isDM, userId }
         <div role="group" aria-label="Recordings" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 6 }}>
           {list.map((t) => (
             <button key={t.id} type="button" aria-pressed={t.id === chosen} onClick={() => { follow.current = true; setChosen(t.id); }} style={chip(t.id === chosen)}>
-              {t.id === live?.id && <span aria-label="Recording now" style={{ color: '#ff4040' }}>● </span>}{transcriptTitle(t)}
+              {t.id === live?.id && <span aria-label={live.waiting ? 'Waiting for everyone' : 'Recording now'} style={{ color: live.waiting ? '#ffb000' : '#ff4040' }}>● </span>}{transcriptTitle(t)}
             </button>
           ))}
         </div>
       )}
       {list && !list.length && !error && !(isDM && canRecord()) && (
         <p style={{ color: G.muted, fontStyle: 'italic', textAlign: 'center', margin: '28px 0' }}>
-          {isDM ? 'No recordings yet.' : 'No recordings yet. The Storyteller starts one, and you will be asked to join.'}
+          {isDM ? 'No recordings yet.' : 'No recordings yet. The Storyteller starts one, and Mage asks you first.'}
         </p>
       )}
 
@@ -218,7 +226,8 @@ export default function TranscriptPanel({ sessionId, sessionName, isDM, userId }
         {problem && <p role="alert" style={{ color: G.textDim, border: `1px solid ${G.gold}66`, borderRadius: 3, padding: '8px 10px', margin: '0 0 10px' }}>{problem}</p>}
         {groups.map((g) => <Turn key={g.id} turn={g} colour={colours.get(g.speaker)} isDM={isDM} userId={userId} onEdit={setEditing} />)}
         {!lines.length && !error && <p style={{ color: G.muted, fontStyle: 'italic', textAlign: 'center', margin: '24px 0' }}>
-          {loading ? 'Loading…' : active.id === live?.id ? 'Listening. Lines appear a few seconds after someone speaks.' : 'Nothing was said in this recording.'}
+          {loading ? 'Loading…' : active.id !== live?.id ? 'Nothing was said in this recording.'
+            : live.waiting ? 'Nothing is being recorded until everyone has accepted.' : 'Listening. Lines appear a few seconds after someone speaks.'}
         </p>}
         {!!lines.length && (isDM || lines.some((l) => l.speaker === userId)) && <p style={{ color: G.muted, fontSize: 13, margin: '14px 0 0' }}>
           {!isDM ? 'Tap one of your own lines to correct or delete it.' : active.id === live?.id

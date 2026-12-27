@@ -27,8 +27,9 @@ import java.util.TreeMap;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-// Listens during a recording that this person joined, also with the screen off.
-// Android shows its notification and microphone indicator the whole time.
+// Listens during a recording that this person joined, also with the screen off, but
+// only while the server says that everyone at the table has accepted. Android shows
+// its notification the whole time, and its microphone indicator while it listens.
 // Keep this file identical in the player and DM apps.
 public class RecorderService extends Service {
   static final String PAUSE = "pause", STOP = "stop";
@@ -138,14 +139,14 @@ public class RecorderService extends Service {
 
   void show() {
     Recorder current = recorder;
-    boolean paused = current != null && current.paused;
-    Notification notice = notice(this, "recording", "Session recording", NotificationManager.IMPORTANCE_LOW).setOngoing(true).setShowWhen(false)
-      .setContentTitle(paused ? "Recording paused" : "Recording this session")
-      .setContentText(paused ? "The microphone is off." : "Speech becomes a transcript for your chronicle.")
-      .addAction(new Notification.Action.Builder(0, paused ? "Resume" : "Pause", action(PAUSE)).build())
-      .addAction(new Notification.Action.Builder(0, "Stop", action(STOP)).build()).build();
-    if (Build.VERSION.SDK_INT >= 30) startForeground(RECORDING, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-    else startForeground(RECORDING, notice);
+    boolean paused = current != null && current.paused, waiting = current != null && current.sender.hold;
+    Notification.Builder notice = notice(this, "recording", "Session recording", NotificationManager.IMPORTANCE_LOW).setOngoing(true).setShowWhen(false)
+      .setContentTitle(paused ? "Recording paused" : !waiting ? "Recording this session" : current.sender.synced ? "Waiting for everyone" : "Connecting…")
+      .setContentText(paused || waiting ? "The microphone is off." : "Speech becomes a transcript for your chronicle.");
+    if (paused || !waiting) notice.addAction(new Notification.Action.Builder(0, paused ? "Resume" : "Pause", action(PAUSE)).build());
+    notice.addAction(new Notification.Action.Builder(0, "Stop this phone", action(STOP)).build()); // the others go on
+    if (Build.VERSION.SDK_INT >= 30) startForeground(RECORDING, notice.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+    else startForeground(RECORDING, notice.build());
   }
 
   // One recording on this phone, from joining until everything is sent.
@@ -165,8 +166,9 @@ public class RecorderService extends Service {
     String transcript() { return sender.job.optString("transcript"); }
     boolean listening() { return listener != null; }
 
+    // Does nothing while Mage waits. The next report that says otherwise calls this again.
     synchronized void listen() {
-      if (listener != null || stopped || paused) return;
+      if (listener != null || stopped || paused || sender.hold) return;
       listener = new Thread(this::hear, "mage-listen");
       listener.start();
     }
@@ -178,12 +180,19 @@ public class RecorderService extends Service {
       teaching = false;
       sender.state(value ? "paused" : "on");
       if (!value) listen();
-      if (service != null) service.show();
+      show();
       changed.run();
     }
 
+    // Recording is what counts, should Android refuse to change the notification of an
+    // app in the background.
+    private void show() {
+      RecorderService on = service;
+      try { if (on != null) on.show(); } catch (RuntimeException e) { /* it keeps the old text */ }
+    }
+
     void teach(boolean on) {
-      if (stopped || paused) return;
+      if (stopped || paused || sender.hold) return;
       if (on) taught = lesson = 0;
       teaching = on;
     }
@@ -218,12 +227,15 @@ public class RecorderService extends Service {
       changed.run();
     }
 
+    private PowerManager.WakeLock wakeLock(String name) {
+      return ((PowerManager) context.getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, name);
+    }
+
     @SuppressWarnings("MissingPermission")
     private void hear() {
       AudioRecord mic = null;
       AutomaticGainControl gain = null;
-      PowerManager.WakeLock awake = ((PowerManager) context.getSystemService(POWER_SERVICE))
-        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mage:recorder");
+      PowerManager.WakeLock awake = wakeLock("mage:recorder");
       try {
         awake.acquire(13 * 3600000L);
         if (context.checkCallingOrSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
@@ -254,15 +266,22 @@ public class RecorderService extends Service {
       if (sending) return;
       sending = true;
       Thread reports = new Thread(() -> {
+        PowerManager.WakeLock awake = wakeLock("mage:waiting");
+        awake.setReferenceCounted(false);
         while (!gone && !sender.finished) {
-          boolean before = sender.online, over = sender.ended;
+          // A phone in a pocket would sleep through the last answer.
+          if (!sender.hold || stopped || paused) awake.release(); else if (!awake.isHeld()) awake.acquire(13 * 3600000L);
+          boolean before = sender.online, over = sender.ended, held = sender.hold, known = sender.synced;
           try { sender.tick(); }
           catch (SpeechSender.Refused e) { refused(); }
           catch (Exception e) { sender.online = false; }
           if (sender.ended) stop(false);
-          if (before != sender.online || over != sender.ended) changed.run();
+          boolean waited = held != sender.hold || known != sender.synced;
+          if (waited) { teaching = false; listen(); show(); }
+          if (waited || before != sender.online || over != sender.ended) changed.run();
           sender.rest();
         }
+        awake.release();
         if (!gone) discard();
       }, "mage-report");
       Thread uploads = new Thread(() -> {
@@ -303,7 +322,7 @@ public class RecorderService extends Service {
     void run(AudioRecord mic) throws Exception {
       long heard = 0, delay = 40; // milliseconds until sound gets here, unless Android knows better
       boolean known = false;
-      for (int reads = 0; !to.stopped && !to.paused; reads++) {
+      for (int reads = 0; !to.stopped && !to.paused && !to.sender.hold; reads++) {
         short[] pcm = new short[wanted()];
         for (int at = 0; at < pcm.length;) {
           int n = mic.read(pcm, at, pcm.length - at);
