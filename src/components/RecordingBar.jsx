@@ -37,7 +37,7 @@ export function RecDialog({ title, onClose, children }) {
   return (
     <dialog ref={ref} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }} style={{
       background: G.card, color: G.text, border: `1px solid ${G.gold}66`, borderRadius: 4, padding: '18px 18px 16px', margin: 'auto',
-      width: 'min(92vw, 420px)', maxHeight: '92dvh', overflowY: 'auto', boxSizing: 'border-box',
+      width: 'min(92%, 420px)', maxHeight: '92%', overflowY: 'auto', boxSizing: 'border-box',
       fontFamily: 'EB Garamond,serif', fontSize: 15, lineHeight: 1.5,
     }}>
       <h2 style={{ fontFamily: 'Cinzel,serif', fontSize: 16, color: G.gold, margin: '0 0 10px' }}>{title}</h2>

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { canReward, chartName, describeCharacter, rewardEditions } from '../lib/characterEdition.js';
 import { homeKey } from '../lib/home.js';
@@ -7,15 +7,34 @@ import RelationsPanel from '../components/RelationsPanel.jsx';
 import { ChartEditor } from '../screens/CabalScreen.jsx';
 import CharacterSheetView from '../screens/CharacterSheetView.jsx';
 import GroupXp from './GroupXp.jsx';
-import Notes from './Notes.jsx';
+import Notes from '../notes/Notes.jsx';
 import QuickCard, { standing } from './QuickCard.jsx';
 import { Details, History } from './PlayerFile.jsx';
+import SharedNotes from './SharedNotes.jsx';
 import { useTracks } from './useTracks.js';
 import './command.css';
 
 const GROUP = [['quick', 'Quick'], ['map', 'Relationships'], ['notes', 'Notes']];
 const PLAYER = [['quick', 'Quick'], ['sheet', 'Sheet'], ['details', 'Details'], ['history', 'History'], ['map', 'Relationships'], ['notes', 'Notes']];
-const wide = window.matchMedia('(min-width: 900px)');
+
+// Whether the window is at least this wide.
+function useWidth(pixels) {
+  const query = useMemo(() => window.matchMedia(`(min-width: ${pixels}px)`), [pixels]);
+  return useSyncExternalStore((changed) => { query.addEventListener('change', changed); return () => query.removeEventListener('change', changed); }, () => query.matches);
+}
+
+const PLAYERS = 'folder:players';
+const WORDS = {
+  placeholder: 'Plots, secrets, reminders…', saved: 'Saved. Only you can read this.', noNotes: 'Notes need database update 032.',
+  noFolders: 'Folders and titles need database update 033. Until then they stay on this device.',
+};
+const about = (player) => player.source_char_id || player.id; // the subject of the note on a player
+// The pages of the DM's notes that are always there: the chronicle's, and one for each character.
+const pages = (players) => [
+  { subject: '', kind: 'note', title: 'Chronicle notes', parent: null, position: -2 },
+  { subject: PLAYERS, kind: 'folder', title: 'Players', parent: null, position: -1 },
+  ...players.map((p, i) => ({ subject: about(p), kind: 'note', title: describeCharacter(p).name, parent: PLAYERS, position: i })),
+];
 
 // Coming back from another tab returns to the same player and section.
 let last = {};
@@ -26,16 +45,11 @@ export default function CommandCentre({ session, rows, loading, refresh, bar, no
   const [chosen, setChosen] = useState(last.session === session.id ? last.chosen : null);
   const [section, setSection] = useState(last.session === session.id ? last.section : 'quick');
   const [xp, setXp] = useState(null);
-  const [split, setSplit] = useState(wide.matches);
+  const split = useWidth(900), roomForList = useWidth(700);
   const [top, setTop] = useState(0);
   const [editions, setEditions] = useState(['mage-ascension-2e']);
   const [home, setHome] = useState(() => localStorage.getItem(homeKey(session.dm_id)) === session.id);
   const root = useRef(null);
-  useEffect(() => {
-    const change = () => setSplit(wide.matches);
-    wide.addEventListener('change', change);
-    return () => wide.removeEventListener('change', change);
-  }, []);
   useEffect(() => {
     let live = true;
     rewardEditions(supabase).then((list) => { if (live && list) setEditions(list); });
@@ -76,6 +90,9 @@ export default function CommandCentre({ session, rows, loading, refresh, bar, no
     {quick(players)}
   </>;
 
+  // Below the DM's own note on a player is what that player shares.
+  const shares = ({ subject }) => { const p = players.find((p) => about(p) === subject); return p && <SharedNotes session={session.id} player={p.player_id} />; };
+
   const colours = { '--accent': G.gold, '--ink': G.text, '--base': G.surface, '--card': G.card, '--line': G.border, '--dim': G.textDim, '--page': G.bg, '--bad': '#e0706a' };
   return <div ref={root} className="cc" style={colours}>
     <nav className="cc-strip" aria-label="Players" style={{ top }}>
@@ -95,8 +112,8 @@ export default function CommandCentre({ session, rows, loading, refresh, bar, no
         {view === 'map' && (!player ? <RelationsPanel sessionId={session.id} rows={rows} onOpenChart={(p) => go(p.id, 'map')} />
           : supported ? <><h2>{chartName(player)}</h2><ChartEditor key={player.id} character={player} sessionId={session.id} /></>
           : <p className="cc-note">This sheet can only be looked at.</p>)}
-        {view === 'notes' && notebook.book && <Notes key={player ? player.id : ''} book={notebook.book} email={notebook.email} players={players} loading={loading}
-          subject={player ? player.source_char_id || player.id : undefined} />}
+        {view === 'notes' && notebook.book && <Notes key={player ? player.id : ''} book={notebook.book} email={notebook.email} words={WORDS} wide={roomForList}
+          always={pages(players)} former={loading ? null : { title: 'Former player', parent: PLAYERS, position: players.length }} subject={player && about(player)} listFirst={!player} after={shares} />}
       </main>
     </div>
     <label className="cc-home"><input type="checkbox" checked={home} onChange={(e) => {
