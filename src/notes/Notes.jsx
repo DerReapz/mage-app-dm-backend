@@ -21,11 +21,12 @@ function everyRow(book, always, former) {
 
 // A notebook: a list in which folders and notes can hold others, and the one that is open beside it.
 // If it is not `wide`, the list slides in over the note. Each app has its own `words` and styles.
-// `subject` opens that note, and otherwise it opens where it was left. `tools`, `readers` and
-// `after` add to the note's page: in its header, below the text and at the end.
-export default function Notes({ book, email, always, former, subject, listFirst = false, wide, words, tools, readers, after, mark, fold = false }) {
+// `subject` opens that note, and otherwise it opens at `first`, or where it was left. A new number
+// in `cursor` puts the cursor into the text, also after the name of a new note. `tools`, `readers`
+// and `after` add to the note's page: in its header, below the text and at the end.
+export default function Notes({ book, email, always, former, subject, first, cursor, listFirst = false, wide, words, tools, readers, after, mark, fold = false }) {
   const place = book.place();
-  const [current, setCurrent] = useState(subject ?? place.current);
+  const [current, setCurrent] = useState(subject ?? first ?? place.current);
   const [list, setList] = useState(listFirst);
   const [naming, setNaming] = useState(null);
   const rows = everyRow(book, always, former), tree = arrange(rows), lines = flatten(tree);
@@ -37,10 +38,9 @@ export default function Notes({ book, email, always, former, subject, listFirst 
   const above = (id) => { const up = lines.find((r) => r.subject === id)?.parent ?? null; return up === null ? [] : [...above(up), up]; };
   useEffect(() => { if (row.parent !== null) book.setPlace({ open: [...new Set([...place.open, ...above(row.subject)])] }); }, [row.subject]);
 
-  function choose(id) {
-    setCurrent(id); setNaming(null); setList(false);
-    if (subject === undefined) book.setPlace({ current: id });
-  }
+  useEffect(() => { if (subject === undefined && place.current !== current) book.setPlace({ current }); }, [current]);
+
+  function choose(id) { setCurrent(id); setNaming(null); setList(false); }
   // Built-in rows are saved only once they are changed, so all their values go along.
   function change(changes) {
     const own = new Map(book.rows().map((r) => [r.subject, r]));
@@ -86,7 +86,7 @@ export default function Notes({ book, email, always, former, subject, listFirst 
     </aside>}
     <Page key={row.subject} book={book} row={row} lines={lines} tree={tree} naming={naming === row.subject} openList={wide ? null : () => setList(true)}
       rename={(title) => change({ [row.subject]: { title } })} put={put} remove={row.always ? null : remove}
-      words={words} tools={tools?.(covered)} readers={readers} after={after} fold={fold} />
+      cursor={covered ? 0 : cursor} words={words} tools={tools?.(covered)} readers={readers} after={after} fold={fold} />
   </div>;
 }
 
@@ -127,7 +127,7 @@ function Tree({ tree, open, current, choose, setOpen, put, mark }) {
       return <div key={r.subject} className="notes-row" data-row={r.subject} data-fold={on ? 'open' : 'closed'}
         data-drop={drag?.target === r.subject ? drag.where : undefined} data-held={drag?.subject === r.subject || undefined} style={{ '--depth': Math.min(r.depth, 8) }}>
         <button type="button" aria-current={r.subject === current || undefined} title={r.title} onClick={() => { choose(r.subject); if (r.children.length) setOpen(r.subject, true); }}>
-          <span aria-hidden="true">{folder ? '▤' : ''}</span>{r.title}{mark?.(r)}</button>
+          <span aria-hidden="true">{folder ? '▤' : ''}</span><span>{r.title}</span>{mark?.(r)}</button>
         {r.children.length > 0 && <button type="button" className="notes-fold" data-no-drag="" aria-expanded={on} aria-label={`${on ? 'Close' : 'Open'} ${r.title}`} onClick={() => setOpen(r.subject, !on)}>⌄</button>}
       </div>;
     })}
@@ -135,8 +135,8 @@ function Tree({ tree, open, current, choose, setOpen, put, mark }) {
   </div>;
 }
 
-function Page({ book, row, lines, tree, naming, openList, rename, put, remove, words, tools, readers, after, fold }) {
-  const title = useRef(null);
+function Page({ book, row, lines, tree, naming, cursor, openList, rename, put, remove, words, tools, readers, after, fold }) {
+  const title = useRef(null), text = useRef(null), begun = useRef(false);
   const [name, setName] = useState(row.title);
   const [moving, setMoving] = useState(!fold);
   const [, begin] = useState(false);
@@ -147,6 +147,16 @@ function Page({ book, row, lines, tree, naming, openList, rename, put, remove, w
   useEffect(() => { if (document.activeElement !== title.current) setName(row.title); }, [row.title]);
   const note = book.current(row.subject);
   const { ready, error, saved, saving } = note?.state() || {};
+  // Writing goes on at the end, and later on where the cursor was.
+  useEffect(() => {
+    if (!cursor || !ready || document.activeElement.matches('input,select')) return;
+    const field = text.current;
+    field.focus({ preventScroll: true });
+    if (begun.current) return;
+    begun.current = true;
+    field.setSelectionRange(field.value.length, field.value.length);
+    field.scrollTop = field.scrollHeight;
+  }, [cursor, ready]);
   const status = !error ? (!ready ? 'Opening…' : saving || !saved ? 'Saving…' : words.saved)
     : lootMissing(error) ? words.noNotes
     : !ready ? 'No connection. Trying again.'
@@ -158,15 +168,20 @@ function Page({ book, row, lines, tree, naming, openList, rename, put, remove, w
   const up = lines.find((l) => l.subject === row.parent), siblings = up ? up.children : tree;
   const above = siblings[siblings.findIndex((s) => s.subject === row.subject) - 1];
   const next = up && (up.parent === null ? tree : lines.find((l) => l.subject === up.parent).children);
+  function enter(e) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault(); // or it would be written into the text
+    if (naming && cursor) text.current.focus(); else e.target.blur();
+  }
   const outdent = () => put(row.subject, up.parent, next[next.findIndex((s) => s.subject === up.subject) + 1]?.subject ?? null);
   return <section className="notes-page">
     <div className="notes-top">
       {openList && <button type="button" className="notes-show" aria-label="Show the list of notes" onClick={openList}>☰</button>}
       <input ref={title} aria-label="Title" value={name} maxLength={200} onChange={(e) => { setName(e.target.value); rename(e.target.value); }}
-        onBlur={() => setName(row.title)} onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }} />
+        onBlur={() => setName(row.title)} onKeyDown={enter} />
       {tools}
     </div>
-    <textarea rows={12} aria-label={`Text of ${row.title}`} value={note?.text() || ''} readOnly={!ready} maxLength={100000}
+    <textarea ref={text} rows={12} aria-label={`Text of ${row.title}`} value={note?.text() || ''} readOnly={!ready} maxLength={100000}
       placeholder={ready ? words.placeholder : ''} onChange={(e) => note.edit(e.target.value)} />
     <div className="notes-foot">
       {readers?.(row)}
