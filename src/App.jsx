@@ -20,7 +20,7 @@ export default function App() {
   const backup = useBackup();
   return (
     <>
-      <RecordingBar style={{ position: 'sticky', top: 0, zIndex: 150 }} />
+      <div id="recording" style={{ position: 'sticky', top: 0, zIndex: 150 }}><RecordingBar /></div>
       <Screens onUser={setUid} backup={backup} />
       <Toast msg={backup.message} />
     </>

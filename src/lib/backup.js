@@ -32,12 +32,13 @@ export async function readChronicle(client, id, drafts = {}) {
       rows.push(...more);
     }
   };
-  // Rewards, transcripts and the satellite map came with database updates 017 to 019 and 024, the DM's notes with 032 and 033.
+  // Rewards, transcripts and the satellite map came with database updates 017 to 019 and 024, the DM's notes with 032 and 033,
+  // enemies and fights with 036.
   const ifAdded = (rows) => rows.catch((e) => { if (lootMissing(e)) return []; throw e; });
 
   // First, because rewards that are being shared out are not in the library meanwhile.
   const { offer = null } = await ifAdded(read(client.rpc('dm_loot', { p_session: id })));
-  const [members, characters, chapters, transcripts, reward_library, rewards, battlemaps, battlemap_library, satellite_strokes, dm_notes, dm_note_tree] = await Promise.all([
+  const [members, characters, chapters, transcripts, reward_library, rewards, battlemaps, battlemap_library, satellite_strokes, dm_notes, dm_note_tree, enemies, combats] = await Promise.all([
     read(client.from('session_members').select('*, profiles(handle)').eq('session_id', id)),
     read(client.from('characters').select('*, profiles(handle)').eq('session_id', id)),
     all('story_pages', 'session_id', id),
@@ -49,6 +50,8 @@ export async function readChronicle(client, id, drafts = {}) {
     ifAdded(all('satellite_strokes', 'session_id', id)),
     ifAdded(all('dm_notes', 'session_id', id)),
     ifAdded(all('dm_note_tree', 'session_id', id)),
+    ifAdded(all('dm_enemies', 'removed', false)),
+    ifAdded(all('dm_combats', 'id', id)),
   ]);
   await Promise.all([
     ...transcripts.map(async (t) => { t.lines = await all('transcript_lines', 'transcript_id', t.id, 'at'); }),
@@ -67,7 +70,9 @@ export async function readChronicle(client, id, drafts = {}) {
   return {
     format: 'mage-chronicle-backup', version: 1, exported_at: new Date().toISOString(),
     session, members, characters, chapters, transcripts, reward_library, shared_offer: offer, rewards,
-    battlemaps, battlemap_library, satellite_strokes, dm_notes, dm_note_tree, missing_pictures: [],
+    battlemaps, battlemap_library, satellite_strokes, dm_notes, dm_note_tree,
+    // The library, which all chronicles of the DM share, and the enemies in this one's fight.
+    dm_enemies: enemies.filter((e) => !e.session_id || e.session_id === id), dm_combats: combats, missing_pictures: [],
   };
 }
 
