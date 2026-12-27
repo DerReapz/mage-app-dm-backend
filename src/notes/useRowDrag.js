@@ -6,6 +6,7 @@ const OPEN = 600; // over a closed row
 // Dragging rows of the notes list, by mouse at once and by touch after holding. The rows carry
 // data-row, and data-fold, which is 'open' while the rows under them are shown.
 // `drop(subject, target, where)` gets 'before', 'after' or 'into', and target null for the end of the list.
+// Keep this file identical in the player and DM apps.
 export function useRowDrag(list, { allowed, drop, expand }) {
   const [drag, setDrag] = useState(null); // { subject, x, y, target, where }
   const now = useRef(null), press = useRef(null), calls = useRef();
