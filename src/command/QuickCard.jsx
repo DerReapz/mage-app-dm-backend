@@ -5,7 +5,7 @@ import { condition, hurt, levelsOf, limitOf, mend, readTracks, tracksOf } from '
 
 const MARKS = ['', '/', '×', '✱'];
 
-function Stepper({ label, value, limit, disabled, change }) {
+export function Stepper({ label, value, limit, disabled, change }) {
   return <div className="cc-step" role="group" aria-label={label}>
     <span className="cc-step-name">{label}</span>
     <button type="button" aria-label={`Less ${label}`} disabled={disabled || value <= 0} onClick={() => change(value - 1)}>−</button>
@@ -14,7 +14,7 @@ function Stepper({ label, value, limit, disabled, change }) {
   </div>;
 }
 
-function Health({ track, sheet, marks, disabled, change }) {
+export function Health({ track, sheet, marks, disabled, change }) {
   const levels = levelsOf(sheet, track);
   const less = mend(marks, levels), more = hurt(marks, levels);
   return <div className="cc-health" role="group" aria-label={track.label}>

@@ -66,6 +66,27 @@ export function Label({ children, style }) {
   );
 }
 
+// Used by the sheets, which are the same as in the player app.
+export function Divider({ children }) {
+  const G = useTheme();
+  const line = <div style={{ flex: 1, height: 1, background: G.goldFaint }} />;
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '10px 0 8px' }}>
+      <span style={{ color: G.gold, fontSize: 12 }}>◆</span>{line}
+      {children && <><span style={{ fontFamily: 'Cinzel,serif', fontSize: 11, letterSpacing: '.22em', color: G.gold, fontWeight: 700, whiteSpace: 'nowrap' }}>{children}</span>{line}</>}
+      <span style={{ color: G.gold, fontSize: 12 }}>◆</span>
+    </div>
+  );
+}
+
+export function Lines({ values, onChange }) {
+  const G = useTheme();
+  return values.map((v, i) => (
+    <input key={i} value={v} onChange={(e) => onChange(values.map((l, j) => (j === i ? e.target.value : l)))}
+      style={{ display: 'block', width: '100%', background: 'transparent', border: 'none', borderBottom: `1px solid ${G.goldFaint}`, color: G.text, fontSize: 13, outline: 'none', padding: '3px 2px', marginBottom: 4, boxSizing: 'border-box' }} />
+  ));
+}
+
 export function GoldButton({ children, onClick, disabled, style }) {
   const G = useTheme();
   return (
