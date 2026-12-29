@@ -75,6 +75,9 @@ export default function CommandCentre({ session, rows, loading, refresh, bar, no
   const view = sections.some(([id]) => id === section) ? section : split && player ? 'sheet' : sections[0][0];
   useEffect(() => { last = { session: session.id, chosen, section }; }, [session.id, chosen, section]);
 
+  // On a phone the fight needs the room, and lists the players itself.
+  const fighting = view === 'combat' && !split;
+
   function go(id, next = section) {
     setChosen(id); setSection(next);
     // Start at the top of what was opened, without hiding the strip.
@@ -97,7 +100,7 @@ export default function CommandCentre({ session, rows, loading, refresh, bar, no
 
   const colours = { '--accent': G.gold, '--ink': G.text, '--base': G.surface, '--card': G.card, '--line': G.border, '--dim': G.textDim, '--page': G.bg, '--bad': '#e0706a' };
   return <div ref={root} className="cc" style={colours}>
-    <nav ref={names} className="cc-strip" aria-label="Players" style={{ top }}>
+    <nav ref={names} className="cc-strip" aria-label="Players" style={fighting ? { display: 'none' } : { top }}>
       <button type="button" data-back={player ? '' : undefined} aria-pressed={!player} onClick={() => go(null, 'quick')}>Everyone<small>{players.length} {players.length === 1 ? 'player' : 'players'}</small></button>
       {players.map((p) => { const state = standing(p, editor(p.id)); return <button key={p.id} type="button" aria-pressed={p.id === chosen} onClick={() => go(p.id)}>
         {describeCharacter(p).name}<small className={state && state !== 'Unhurt' ? 'cc-hurt' : ''}>{state || 'View only'}</small></button>; })}
@@ -108,7 +111,7 @@ export default function CommandCentre({ session, rows, loading, refresh, bar, no
         <div className="cc-tabs" role="group" aria-label={player ? describeCharacter(player).name : 'Everyone'}>{sections.map(([id, name]) =>
           <button key={id} type="button" aria-pressed={view === id} onClick={() => setSection(id)}>{name}</button>)}</div>
         {view === 'quick' && (player ? quick([player]) : group)}
-        {view === 'combat' && enemies && <Combat session={session} players={players} records={enemies} editor={editor} under={top + strip} openPlayer={(p) => go(p.id, split ? 'sheet' : 'quick')} />}
+        {view === 'combat' && enemies && <Combat session={session} players={players} records={enemies} editor={editor} under={fighting ? top : top + strip} openPlayer={(p) => go(p.id, split ? 'sheet' : 'quick')} />}
         {view === 'sheet' && player && <div className="cc-sheet"><CharacterSheetView character={player} /></div>}
         {view === 'details' && player && <Details row={player} />}
         {view === 'history' && player && <History key={player.id} row={player} sessionId={session.id} />}
