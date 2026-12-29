@@ -173,7 +173,7 @@ export default function Combat({ session, players, records, editor, openPlayer, 
     const marks = row ? row.sheet.health : quick(player, editor(id)).values.health, levels = levelsOf((row ?? player).sheet, track);
     return [condition(marks, levels), levels.some(([i]) => marks[i])];
   }
-  const mark = (one) => { const [state, hurt] = stands(one); return { id: one.id, name: one.name, kind: one.row ? 'enemy' : 'player', number: one.initiative ?? '–', state: one.out ? 'Defeated' : state, hurt: hurt && !one.out, out: one.out }; };
+  const mark = (one) => { const [state, hurt] = stands(one); return { id: one.id, name: one.name, kind: one.row ? 'enemy' : 'player', number: one.initiative ?? '–', state: one.out ? 'Defeated' : state, hurt: hurt && !one.out, out: one.out, idle: one.initiative === null }; };
 
   function card({ id, name, initiative, row, player, out: gone }) {
     const late = <label className="ft-late"><small>Initiative</small><Initiative name={name} value={initiative} change={setInitiative({ id, row })} /></label>;

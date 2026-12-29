@@ -9,7 +9,11 @@ import './combat.css';
 // each app sets on .ft.
 const MARKS = ['', '/', '×', '✱'];
 
-// Everyone in the order they act: { id, name, kind, number, state, hurt, out }. Without `pick` it only shows.
+// An arrow to whoever acts next, or back to the first one for a new round.
+const Arrow = ({ back }) => <svg className="ft-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d={back ? 'M3 5h6.500a3.500 3.500 0 0 1 0 7H6M6 2 3 5l3 3' : 'M6 3l5 5-5 5'} /></svg>;
+
+// Everyone in the order they act: { id, name, kind, number, state, hurt, out, idle }, where idle means
+// that they get no turn. Without `pick` it only shows.
 export function Timeline({ line, turn, picked, pick, label = 'Turn order' }) {
   const list = useRef(null);
   // Whoever acts moves to the middle.
@@ -17,11 +21,14 @@ export function Timeline({ line, turn, picked, pick, label = 'Turn order' }) {
     const now = list.current?.querySelector('[aria-current]');
     if (now) list.current.scrollTo({ left: now.offsetLeft - (list.current.clientWidth - now.offsetWidth) / 2, behavior: 'smooth' });
   }, [turn, line.length]);
+  const acting = line.filter((one) => !one.out && !one.idle), last = acting.at(-1);
+  const next = acting.length > 1 && acting[(acting.findIndex((one) => one.id === turn) + 1) % acting.length];
   return <ol ref={list} className="ft-line" aria-label={label}>{line.map((one) => {
     const inside = <><span className="ft-number">{one.number ?? ''}</span><strong>{one.name}</strong>
       {one.state && <small className={one.hurt ? 'ft-bad' : ''}>{one.state}</small>}</>;
-    return <li key={one.id} data-kind={one.kind} data-out={one.out ? '' : undefined} aria-current={one.id === turn ? 'step' : undefined}>
-      {pick ? <button type="button" aria-pressed={one.id === picked} onClick={() => pick(one.id)}>{inside}</button> : <div>{inside}</div>}</li>;
+    return <li key={one.id} data-kind={one.kind} data-out={one.out ? '' : undefined} data-next={one === next ? '' : undefined} aria-current={one.id === turn ? 'step' : undefined}>
+      {pick ? <button type="button" aria-pressed={one.id === picked} onClick={() => pick(one.id)}>{inside}</button> : <div>{inside}</div>}
+      {acting.length > 1 && acting.includes(one) && <Arrow back={one === last} />}</li>;
   })}</ol>;
 }
 
