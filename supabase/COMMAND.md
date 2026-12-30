@@ -14,6 +14,8 @@ Then run `migrations/036_enemies.sql` for enemies and fights, which came with ve
 
 Then run `migrations/037_fight_turns.sql` for the turn order that players see, which came with version 2.4.27. Also safe to re-run, and older apps keep working alongside it. Without it, the fight works as before, players see no turn order, and this screen says that the update is missing.
 
+Then run `migrations/038_people_notes.sql` for biographies and logs on the Cabal charts and the relationship map, which came with version 2.4.28. Also safe to re-run, and older apps keep working alongside it. Without it, players can write on their own sheet, but nobody sees each other's words, and the DM is told that the update is missing.
+
 This read-only query shows what is in place:
 
 ```sql
@@ -21,7 +23,8 @@ select to_regclass('public.sheet_edits') is not null as has_032,
        to_regclass('public.dm_note_tree') is not null as has_033,
        to_regprocedure('public.shared_notes(uuid,uuid)') is not null as has_035,
        to_regclass('public.dm_enemies') is not null as has_036,
-       to_regclass('public.fight_turns') is not null as has_037;
+       to_regclass('public.fight_turns') is not null as has_037,
+       to_regprocedure('public.people_notes(uuid)') is not null as has_038;
 ```
 
 ## How it works
@@ -43,4 +46,7 @@ select to_regclass('public.sheet_edits') is not null as has_032,
 - **Players' notebooks** (`player_notes`, `player_note_tree`) work the same way, but belong to the player's account and not to a chronicle. Only the player can read and write these tables.
 - **Shared by the player**, below the DM's own note about a player, lists what that player lets the DM read. The player chooses it for each note in Mage Player (`share_note`) and can take it back. `shared_notes` returns these notes to the DM of that chronicle only. Sharing ends when the player leaves the chronicle or deletes the note. The list is read again every 30 seconds.
 - The code of the notes is identical in both apps: `src/lib/notebook.js`, `note.js` and `noteTree.js` with their tests, `src/lib/notebookFake.js`, and in `src/notes/` `Notes.jsx`, `useRowDrag.js`, `pixels.js` and `notes.css`.
+- **Biographies and logs** belong to a name, as people on the relationship map do, so everyone who has Marcus on a chart writes about the same Marcus.
+  - A player's words are on their own sheet, in `page4.cabal.notes` (`src/cabal/notes.js`). They work without a chronicle. The DM's are in `dm_people_notes`, which only the DM reads.
+  - The DM reads everything and ticks what players see: `shown` for the DM's own, and rows of `map_shown` that start with `!` for the players'. New entries are hidden. `people_notes` returns to a player only what is shown, about people on their chart or on the map they see.
 - `tests/command-centre.sql`, `tests/note-folders.sql`, `tests/player-notes.sql`, `tests/enemies.sql` and `tests/fight-turns.sql` check the rules in a disposable, empty database.
