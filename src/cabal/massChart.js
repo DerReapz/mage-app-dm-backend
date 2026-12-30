@@ -1,9 +1,9 @@
 // Joins the Cabal charts of a chronicle into one relationship map. People with the
 // same name are one person. Keep src/cabal identical in the player and DM apps.
 import { emptyChart } from './cabal.js';
+import { nameKey } from './notes.js';
 import { boxSize, roomFor, separate } from './web.js';
 
-const nameKey = name => String(name || '').trim().toLowerCase();
 export const pcId = character => character.id + '/';
 
 // Lists everyone in every chart, with the choices that decide what players see.

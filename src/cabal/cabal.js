@@ -1,6 +1,8 @@
 // Members and connections of a Cabal chart, and changes to them that can travel
 // between the player's phone and the DM's. Keep src/cabal identical in the player
 // and DM apps.
+import { followNames } from './notes.js';
+
 export const emptyChart = { members: [], links: [] };
 
 // For the .history-iv element around a chart.
@@ -108,7 +110,7 @@ export function applyPatch(chart, patch) {
     typeof l.label === 'string' && typeof l.from === 'string' && typeof l.to === 'string')) {
     if (present.has(l.from) && present.has(l.to) && !connected(links, l.from, l.to)) links.push(l);
   }
-  return { ...chart, members, links };
+  return followNames({ ...chart, members, links }, chart?.members);
 }
 
 export const sameChart = (a, b) => isEmptyPatch(diffChart(a || emptyChart, b || emptyChart));

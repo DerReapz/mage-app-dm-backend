@@ -3,6 +3,7 @@ import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
 import { chartOf, readAll } from '../lib/cabalEditor.js';
 import { describeCharacter } from '../lib/characterEdition.js';
+import { usePeopleNotes } from '../lib/peopleNotes.js';
 import { lootMissing } from '../lib/loot.js';
 import { applyPatch, chartColours } from '../cabal/cabal.js';
 import { gather, joinCharts, partsOf } from '../cabal/massChart.js';
@@ -19,6 +20,7 @@ export default function RelationsPanel({ sessionId, rows, onOpenChart }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [tick, reload] = useState(0);
+  const people = usePeopleNotes(sessionId);
   useEffect(() => {
     let active = true;
     const load = async () => {
@@ -32,7 +34,7 @@ export default function RelationsPanel({ sessionId, rows, onOpenChart }) {
       const failed = shown.error || waiting.error;
       setError(!failed ? '' : lootMissing(failed) ? 'Choosing what players see needs database update 022.' : 'Could not refresh. Trying again.');
       if (failed) return;
-      setChoices(shown.data);
+      setChoices(shown.data.filter(s => !s.item.startsWith('!'))); // those are about biographies and logs
       setEdits(waiting.data);
     };
     void load();
@@ -71,7 +73,7 @@ export default function RelationsPanel({ sessionId, rows, onOpenChart }) {
   async function hideAll() {
     if (!window.confirm('Hide the whole map from players?')) return;
     setBusy(true);
-    const { error: failed } = await supabase.from('map_shown').delete().eq('session_id', sessionId);
+    const { error: failed } = await supabase.from('map_shown').delete().eq('session_id', sessionId).not('item', 'like', '!%');
     if (failed) window.alert('Not hidden. ' + failed.message);
     reload(n => n + 1);
     setBusy(false);
@@ -94,7 +96,7 @@ export default function RelationsPanel({ sessionId, rows, onOpenChart }) {
         }}>Show all to players</button>
         <button disabled={busy || !choices.length} onClick={hideAll}>Hide all</button>
       </div>}
-      <MassChart map={map} keep={'mage_web_' + sessionId} choose={choose} details={(person, ties, other) => <>
+      <MassChart map={map} keep={'mage_web_' + sessionId} choose={choose} people={people} details={(person, ties, other) => <>
         {choose && check(person.id, 'Players see ' + person.name, person.shown, on => set(partsOf(person, map), on))}
         {ties.length > 0 && <p>{choose ? 'Connections players see. Showing one also shows both people.' : 'Connections'}</p>}
         {ties.map(e => {

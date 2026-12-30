@@ -4,6 +4,8 @@ import { supabase } from '../lib/supabase.js';
 import { cabalError, cabalStore, chartOf, createCabalEditor } from '../lib/cabalEditor.js';
 import { chartName, describeCharacter } from '../lib/characterEdition.js';
 import { Header } from '../components/SharedUI.jsx';
+import { usePeopleNotes } from '../lib/peopleNotes.js';
+import { People } from '../cabal/People.jsx';
 import Cabal from '../cabal/Cabal.jsx';
 import { chartColours } from '../cabal/cabal.js';
 
@@ -13,6 +15,7 @@ export function ChartEditor({ character, sessionId }) {
   const [, redraw] = useReducer(n => n + 1, 0);
   const editor = useRef(null);
   const source = character.source_char_id;
+  const people = usePeopleNotes(sessionId);
   useEffect(() => {
     if (!source) return undefined;
     const e = editor.current = createCabalEditor(cabalStore(supabase, { ...character, session_id: sessionId }), character.sheet, redraw);
@@ -36,7 +39,7 @@ export function ChartEditor({ character, sessionId }) {
       : state.pending ? 'Saving…'
       : state.waiting ? 'Saved. It goes onto the player’s sheet when they have Mage open.'
       : 'Your changes go onto the player’s sheet.'}</p>
-    <Cabal chart={chart} change={fn => editor.current?.change(fn)} />
+    <People.Provider value={people}><Cabal chart={chart} change={fn => editor.current?.change(fn)} /></People.Provider>
   </div>;
 }
 

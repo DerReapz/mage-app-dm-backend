@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { connected, disconnectMember, placeAt, placeOf } from './cabal.js';
 import { boxSize, freeSpot } from './web.js';
+import { changeNotes, followNames, listNotes, nameKey, notesOn } from './notes.js';
+import PersonNotes, { OtherPeople, People } from './People.jsx';
 import Web from './Web.jsx';
 
 const newId = () => crypto.randomUUID();
@@ -11,6 +13,9 @@ export default function Cabal({ chart, change }) {
   const [name, setName] = useState('');
   const [description, describe] = useState('');
   const [target, choose] = useState('');
+  const [past, setPast] = useState('');
+  const people = useContext(People);
+  useEffect(() => people?.watch?.(), [people?.watch]);
   const find = id => members.find(m => m.id === id);
   const active = find(selected) || members[0];
   const nodes = useMemo(() => members.map(m => ({ id: m.id, name: m.name, at: placeOf(m) })), [members]);
@@ -20,6 +25,7 @@ export default function Cabal({ chart, change }) {
     m.id !== id && m.name.toLowerCase() === value.trim().toLowerCase());
   function pick(id) {
     select(id);
+    setPast('');
     choose('');
     describe('');
   }
@@ -40,9 +46,11 @@ export default function Cabal({ chart, change }) {
     choose('');
     describe('');
   }
-  function update(id, patch) {
-    change(c => ({ ...c, members: c.members.map(m => m.id === id ? { ...m, ...patch } : m) }));
-  }
+  // The DM's own words are kept apart from the player's sheet.
+  const about = name => people?.about ? people.about(name) : { own: notesOn(chart, name), others: people?.others(name) || [],
+    hint: people?.hint, live: true, save: fn => change(c => changeNotes(c, name, fn)) };
+  const elsewhere = people?.about ? [] : listNotes(chart).map(n => n.name).filter(n => !members.some(m => nameKey(m.name) === nameKey(n)));
+  const person = elsewhere.includes(past) ? past : active?.name;
   const move = places => change(c => ({ ...c, members: c.members.map(m =>
     places.has(m.id) ? { ...m, ...placeAt(places.get(m.id)) } : m) }));
   return <>
@@ -53,9 +61,10 @@ export default function Cabal({ chart, change }) {
     </form>
     {name.trim() && !validName(name) && <p>Use a distinct name or alias for each member.</p>}
     {active && <>
-      <p>Select a member to connect them. Drag a member to arrange, or use the arrow keys. Others make room.
+      <p>Select a member to write about them or connect them. Drag a member to arrange, or use the arrow keys. Others make room.
         Drag the background to look around, and pinch or use the buttons to zoom.</p>
-      <Web nodes={nodes} edges={edges} shown={active.id} onPick={id => { if (id !== active.id) pick(id); }} onMove={move} />
+      <div className="iv-beside"><div>
+      <Web nodes={nodes} edges={edges} shown={active.id} onPick={id => { if (id !== active.id || past) pick(id); }} onMove={move} />
       <div className="iv-row">
         <select aria-label="Selected member" value={active.id} onChange={e => pick(e.target.value)}>
           {members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
@@ -63,15 +72,17 @@ export default function Cabal({ chart, change }) {
         <button onClick={() => {
           const next = window.prompt('Member name', active.name);
           if (next === null) return;
-          if (validName(next, active.id)) update(active.id, { name: next.trim() });
+          if (validName(next, active.id)) change(c => followNames({ ...c, members: c.members.map(m => m.id === active.id ? { ...m, name: next.trim() } : m) }, c.members));
           else window.alert('Enter a unique member name.');
         }}>Rename</button>
         <button onClick={() => {
-          if (!window.confirm('Remove ' + active.name + ' and all their connections?')) return;
+          if (!window.confirm('Remove ' + active.name + ' and all their connections? What you wrote about them is kept.')) return;
           change(c => disconnectMember(c, active.id));
           pick('');
         }}>Remove</button>
       </div>
+      </div>
+      <div><PersonNotes key={person} name={person} about={about(person)} scope={people?.id} /></div></div>
       {candidates.length > 0 && <form onSubmit={link}>
         <label>Connect {active.name} to
           <select value={target} onChange={e => choose(e.target.value)}>
@@ -100,5 +111,7 @@ export default function Cabal({ chart, change }) {
         }}>Disconnect</button>
       </div>)}
     </>}
+    <OtherPeople names={elsewhere} picked={person === past ? past : ''} pick={setPast} />
+    {!active && person && <PersonNotes key={person} name={person} about={about(person)} />}
   </>;
 }
