@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { describeCharacter } from '../lib/characterEdition.js';
 import { cabalError } from '../lib/cabalEditor.js';
 import { Popup, action, controls } from '../editions/Popup.jsx';
@@ -46,9 +46,9 @@ function Card({ name, about, edition, sheet, values, off, change, form, setForm,
         <h3>Actions</h3>
         {forms.length > 0 && <label className="ft-row ft-form">Form<select value={form || forms[0]} onChange={(e) => setForm(e.target.value)}>{forms.map((f) => <option key={f}>{f}</option>)}</select></label>}
         {who.penalty > 0 && <p className="ft-bad">Wounds take {who.penalty} {who.penalty === 1 ? 'die' : 'dice'}. It is counted already.</p>}
-        <Rolls who={who} by={name} />
         <Weapons who={who} by={name} />
         {who.armour && <p>Armour: {who.armour}</p>}
+        <Rolls who={who} by={name} />
         <details><summary>Stats and other rolls</summary><Stats who={who} by={name} />
           <dl>{atAGlance(sheet).filter(([label]) => !['Attributes', 'Abilities', 'Weapons', 'Armour', 'Arete'].includes(label)).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></details>
       </div>
@@ -116,7 +116,8 @@ const ordered = (line) => line.map(({ id, name, player }) => [id, name, player ?
 export default function Combat({ session, players, records, editor, openPlayer, under }) {
   const { enemies, combats, turns: order } = records;
   const all = enemies.all(), library = all.filter((e) => !e.session_id), fighters = all.filter((e) => e.session_id === session.id);
-  const [view, setView] = useState(() => (fighters.length || library.length ? 'fight' : 'library'));
+  // The enemies of another device arrive a moment later, so this is open until the DM chooses.
+  const [tab, setView] = useState(null), view = tab ?? (fighters.length || library.length ? 'fight' : 'library');
   const [sheet, setSheet] = useState(null);
   const [adding, setAdding] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -142,6 +143,16 @@ export default function Combat({ session, players, records, editor, openPlayer, 
     const old = order.get(session.id), now = JSON.parse(seen);
     if (old ? JSON.stringify([old.round, old.turn, ordered(old.line)]) !== JSON.stringify([now.round, now.turn, ordered(now.line)]) : now.turn) order.put({ id: session.id, ...now });
   }, [seen, known]);
+
+  // Below the turn order, the card starts at its top for everyone. A running fight
+  // also opens there, past the tabs.
+  const start = useRef(null);
+  function toTop() {
+    const at = start.current?.getBoundingClientRect().top;
+    if (Math.abs(at - under) > 1) window.scrollBy(0, at - under);
+  }
+  const running = started && view === 'fight';
+  useLayoutEffect(() => { if (running && under) toTop(); }, [running, under > 0, combat.turn, open?.id]);
 
   const move = (way) => { pick(null); say(null); combats.put({ ...combat, ...step(everyone, combat, way) }); };
   function add(row) {
@@ -210,9 +221,10 @@ export default function Combat({ session, players, records, editor, openPlayer, 
       {[['fight', 'Fight', fighters.length], ['library', 'Enemy library', library.length]].map(([id, label, count]) =>
         <button key={id} type="button" aria-pressed={view === id} onClick={() => look(id)}>{label}{count > 0 && ` · ${count}`}</button>)}
     </div>
-    {view === 'library' ? <Library {...{ library, players, put, add, said, say }} open={setSheet} />
+    {view === 'library' ? <Library {...{ library, players, said, say }} put={(row) => { setView('library'); put(row); }} add={(row) => { setView('library'); add(row); }} open={setSheet} />
     : !fighters.length ? <><Said said={said} /><AddEnemies {...{ library, add }} toLibrary={() => look('library')} /></> : <>
-      <div className="en-turns" role="group" aria-label="Turns">
+      <div ref={start} />
+      <div className="en-turns" data-running={started ? '' : undefined} role="group" aria-label="Turns">
         <div className="ft-row"><p role="status">{current ? <><strong>{current.name}</strong>
           <small>Round {combat.round}{next && next.id !== current.id && `. Next: ${next.name}`}</small></>
           : started ? <><strong>{next ? `Next: ${next.name}` : 'Nobody is left'}</strong><small>Round {combat.round}</small></>

@@ -3,7 +3,7 @@
 
 /* Whose turn it is and the turn order, always in reach. */
 .en-turns { position:sticky; top:var(--under); z-index:7; margin:0 -16px 12px; padding:8px 16px 4px; border-bottom:1px solid var(--line); background:var(--page); }
-.en-turns .ft-row + .ft-line { margin-top:8px; }
+.en-turns .ft-line { margin-top:8px; }
 .en-turns p { flex:1; min-width:0; margin:0; }
 .en-turns p > * { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .en-turns p strong { font:500 20px/1.25 Cinzel,serif; color:var(--ink); }
@@ -27,6 +27,20 @@
 .ft-card [open] > summary::before { transform:rotate(90deg) translateX(3px); width:20px; }
 .ft-card summary::-webkit-details-marker { display:none; }
 .ft-card dl { margin-top:12px; }
+.ft-halves .ft-weapon { margin:0 0 12px; padding:0; border:0; }
+/* On a phone: health, then what to do, and the pools and note after that. */
+@media (max-width:759px) {
+  .ft-halves { display:flex; flex-direction:column; }
+  .ft-halves > :first-child, .ft-halves .ft-vitals { display:contents; }
+  .ft-halves > :last-child { order:1; }
+  .ft-halves .ft-pools { order:2; }
+  .ft-halves > :first-child > :not(.ft-vitals) { order:3; }
+}
+/* On a phone on its side there is no height to spare: one row. */
+@media (max-height:500px) {
+  .en-turns[data-running] { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); align-items:center; gap:12px; padding-bottom:6px; }
+  .en-turns[data-running] .ft-line { margin:0; padding-bottom:2px; }
+}
 @media (min-width:760px) {
   .ft-halves { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:24px; }
   .ft .ft-halves h3:first-child { margin-top:0; }

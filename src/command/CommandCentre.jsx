@@ -47,8 +47,7 @@ export default function CommandCentre({ session, rows, loading, refresh, bar, no
   const [section, setSection] = useState(last.session === session.id ? last.section : 'quick');
   const [xp, setXp] = useState(null);
   const split = useWidth(900), roomForList = useWidth(700);
-  const [top, setTop] = useState(0), [strip, setStrip] = useState(0);
-  const names = useRef(null);
+  const [top, setTop] = useState(0);
   const [editions, setEditions] = useState(['mage-ascension-2e']);
   const [home, setHome] = useState(() => localStorage.getItem(homeKey(session.dm_id)) === session.id);
   const root = useRef(null);
@@ -61,8 +60,8 @@ export default function CommandCentre({ session, rows, loading, refresh, bar, no
   useLayoutEffect(() => {
     const tabs = bar.current;
     if (!tabs) return undefined;
-    const watch = new ResizeObserver(() => { setTop(tabs.offsetHeight); setStrip(names.current.offsetHeight); });
-    watch.observe(tabs); watch.observe(names.current);
+    const watch = new ResizeObserver(() => setTop(tabs.offsetHeight));
+    watch.observe(tabs);
     return () => watch.disconnect();
   }, []);
 
@@ -75,8 +74,8 @@ export default function CommandCentre({ session, rows, loading, refresh, bar, no
   const view = sections.some(([id]) => id === section) ? section : split && player ? 'sheet' : sections[0][0];
   useEffect(() => { last = { session: session.id, chosen, section }; }, [session.id, chosen, section]);
 
-  // On a phone the fight needs the room, and lists the players itself.
-  const fighting = view === 'combat' && !split;
+  // A fight needs the height of a phone or tablet, and lists the players itself.
+  const fighting = view === 'combat';
 
   function go(id, next = section) {
     setChosen(id); setSection(next);
@@ -100,18 +99,18 @@ export default function CommandCentre({ session, rows, loading, refresh, bar, no
 
   const colours = { '--accent': G.gold, '--ink': G.text, '--base': G.surface, '--card': G.card, '--line': G.border, '--dim': G.textDim, '--page': G.bg, '--bad': '#e0706a' };
   return <div ref={root} className="cc" style={colours}>
-    <nav ref={names} className="cc-strip" aria-label="Players" style={fighting ? { display: 'none' } : { top }}>
+    <nav className="cc-strip" aria-label="Players" style={fighting ? { display: 'none' } : { top }}>
       <button type="button" data-back={player ? '' : undefined} aria-pressed={!player} onClick={() => go(null, 'quick')}>Everyone<small>{players.length} {players.length === 1 ? 'player' : 'players'}</small></button>
       {players.map((p) => { const state = standing(p, editor(p.id)); return <button key={p.id} type="button" aria-pressed={p.id === chosen} onClick={() => go(p.id)}>
         {describeCharacter(p).name}<small className={state && state !== 'Unhurt' ? 'cc-hurt' : ''}>{state || 'View only'}</small></button>; })}
     </nav>
     <div className={split ? 'cc-split' : ''}>
-      {split && <aside aria-label="Quick access">{group}</aside>}
+      {split && <aside aria-label="Quick access" className={fighting ? 'cc-beside' : undefined} style={fighting ? { '--top': `${top}px` } : undefined}>{group}</aside>}
       <main>
         <div className="cc-tabs" role="group" aria-label={player ? describeCharacter(player).name : 'Everyone'}>{sections.map(([id, name]) =>
           <button key={id} type="button" aria-pressed={view === id} onClick={() => setSection(id)}>{name}</button>)}</div>
         {view === 'quick' && (player ? quick([player]) : group)}
-        {view === 'combat' && enemies && <Combat session={session} players={players} records={enemies} editor={editor} under={fighting ? top : top + strip} openPlayer={(p) => go(p.id, split ? 'sheet' : 'quick')} />}
+        {view === 'combat' && enemies && <Combat session={session} players={players} records={enemies} editor={editor} under={top} openPlayer={(p) => go(p.id, split ? 'sheet' : 'quick')} />}
         {view === 'sheet' && player && <div className="cc-sheet"><CharacterSheetView character={player} /></div>}
         {view === 'details' && player && <Details row={player} />}
         {view === 'history' && player && <History key={player.id} row={player} sessionId={session.id} />}
