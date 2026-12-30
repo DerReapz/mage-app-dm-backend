@@ -1,0 +1,65 @@
+/* A fight, for the player's own screen and the DM's cards. Keep this file identical in both apps. */
+.ft { font:16px/1.4 'EB Garamond',Georgia,serif; color:var(--ink); overflow-wrap:anywhere; }
+.ft :is(h2,h3) { margin:0 0 8px; padding:0; border:0; font:500 17px/1.25 Cinzel,serif; color:var(--accent); }
+.ft p { margin:8px 0; color:var(--dim); }
+.ft :is(button,select,input) { box-sizing:border-box; min-width:0; min-height:44px; margin:0; padding:6px 10px; border:1px solid var(--line); border-radius:4px; background:var(--base); color:var(--accent); font:inherit; touch-action:manipulation; }
+.ft :is(select,input) { color:var(--ink); }
+.ft button { cursor:pointer; }
+.ft button:disabled { opacity:.4; cursor:default; }
+.ft :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.ft strong { font-weight:500; }
+.ft small { margin:0; font-size:14px; color:var(--dim); }
+.ft .ft-bad { color:var(--bad); }
+.ft .ft-main { background:var(--accent); border-color:var(--accent); color:var(--base); font-weight:600; }
+.ft-row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.ft-buttons > button { flex:1; }
+
+/* The turn order, from left to right. */
+.ft .ft-line { position:relative; display:flex; gap:20px; margin:0; padding:2px 20px 8px 0; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; list-style:none; }
+.ft-line::-webkit-scrollbar { display:none; }
+.ft-line li { position:relative; flex:none; width:108px; }
+.ft-line .ft-arrow { position:absolute; left:100%; top:50%; width:16px; height:16px; margin:-8px 2px 0; fill:none; stroke:var(--dim); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.ft-line [aria-current] .ft-arrow { stroke:var(--accent); stroke-width:3; }
+.ft-line li > :not(.ft-arrow) { position:relative; display:grid; grid-template-columns:auto minmax(0,1fr); align-content:start; column-gap:7px; width:100%; height:100%; min-height:60px; box-sizing:border-box; padding:6px 8px; border:1px solid var(--line); border-top:3px solid var(--line); border-radius:4px; background:var(--card); text-align:left; color:var(--ink); line-height:1.2; }
+.ft-line strong { grid-column:2; font-size:15px; max-height:2.4em; overflow:hidden; }
+.ft-line .ft-number { font-size:18px; font-variant-numeric:tabular-nums; color:var(--accent); }
+.ft-line .ft-number:empty { display:none; }
+.ft-line .ft-number:empty + strong { grid-column:1 / -1; }
+.ft-line small { grid-column:1 / -1; align-self:end; margin-top:3px; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ft-line [data-kind=enemy] > :not(.ft-arrow) { border-top-color:var(--bad); }
+.ft-line [data-next] > :not(.ft-arrow) { border-right-color:var(--accent); border-bottom-color:var(--accent); border-left-color:var(--accent); }
+.ft-line [aria-current] > :not(.ft-arrow) { background:var(--accent); border-color:var(--accent); color:var(--base); }
+.ft-line [aria-current] :is(.ft-number,small,.ft-bad) { color:inherit; }
+.ft-line [aria-pressed=true] { outline:2px solid var(--ink); outline-offset:-2px; }
+.ft-line [data-out] { opacity:.5; }
+.ft-line [data-out] strong { text-decoration:line-through; }
+
+.ft-health + .ft-health, .ft-pools { margin-top:12px; }
+.ft-levels { display:grid; grid-template-columns:repeat(auto-fit,minmax(30px,1fr)); gap:5px; margin:8px 0; }
+.ft .ft-levels button { padding:0; font-size:20px; line-height:1; color:var(--ink); }
+.ft .ft-levels [data-marked] { border-color:var(--bad); background:#c0303044; }
+.ft .ft-buttons button { padding:6px 4px; font-size:15px; }
+.ft .ft-hit { color:var(--bad); border-color:var(--bad); }
+.ft-pools { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:4px 20px; }
+.ft-pools > div { display:grid; grid-template-columns:minmax(0,1fr) 44px 54px 44px; align-items:center; gap:4px; }
+.ft .ft-pools button { padding:0; font-size:20px; }
+.ft-pools output { text-align:center; font-size:19px; font-variant-numeric:tabular-nums; }
+
+.ft-rolls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.ft .ft-roll { display:block; min-height:54px; text-align:left; line-height:1.25; }
+.ft-roll > * { display:block; }
+.ft-roll strong { font-size:16px; }
+.ft-weapon { display:grid; grid-template-columns:minmax(0,1fr) 112px; align-items:center; gap:8px; margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
+.ft-weapon strong, .ft-weapon small { display:block; }
+.ft-weapon > div:first-child strong { font-size:17px; }
+.ft-weapon .ft-rolls { grid-column:1 / -1; }
+.ft-weapon .ft-roll:only-child { grid-column:1 / -1; }
+
+.ft-traits { display:grid; grid-template-columns:repeat(auto-fill,minmax(105px,1fr)); gap:6px; margin-bottom:10px; }
+.ft .ft-traits button { display:flex; align-items:center; justify-content:space-between; gap:4px; padding:4px 6px; text-align:left; font-size:14px; line-height:1.1; color:var(--ink); }
+.ft-traits b { font-size:18px; font-weight:500; color:var(--accent); }
+.ft .ft-traits [aria-pressed=true] { border-color:var(--accent); background:#c8a84b33; }
+.ft .ft-traits .ft-all { justify-content:center; color:var(--accent); }
+.ft-made strong, .ft-made small { display:block; }
+.ft-made strong { font-size:20px; }
+.ft .ft-made .ft-main { flex:none; min-width:104px; }

@@ -7,6 +7,7 @@
 .dice-open path, .dice-rolled path { fill:none; stroke:currentColor; stroke-width:2; stroke-linejoin:round; }
 .dice-open .facet { stroke-width:1.4; }
 
+.dice-asked { margin:0 0 6px; color:#c9c0ae; }
 .dice-stepper { display:flex; align-items:center; gap:10px; padding:6px 0; }
 .dice-stepper > span { flex:1; }
 .dice-stepper small { display:block; font-size:13px; color:#c9c0ae; }

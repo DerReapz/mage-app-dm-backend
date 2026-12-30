@@ -1,28 +1,70 @@
 .en .cc-main { background:var(--accent); color:var(--base); }
-.en-head { align-items:stretch; }
-.en .en-head > .cc-who { flex:1; min-width:0; }
+.en .en-note { width:100%; margin:12px 0 0; }
+
+/* Whose turn it is and the turn order, always in reach. */
+.en-turns { position:sticky; top:var(--under); z-index:7; margin:0 -16px 12px; padding:8px 16px 4px; border-bottom:1px solid var(--line); background:var(--page); }
+.en-turns .ft-line { margin-top:8px; }
+.en-turns p { flex:1; min-width:0; margin:0; }
+.en-turns p > * { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.en-turns p strong { font:500 20px/1.25 Cinzel,serif; color:var(--ink); }
+.ft .en-turns .ft-row button { flex:none; min-height:50px; }
+.ft .en-turns .ft-main { min-width:104px; }
+.ft .en-turns .en-back { width:44px; padding:0; font-size:24px; }
+
+/* The card of whoever is chosen. */
+.ft .ft-card h3 { margin:0; font-size:18px; }
+.ft-head { margin-bottom:12px; }
+.ft-head > div { min-width:0; }
+.ft-late { flex:none; width:76px; text-align:center; }
+.ft-late small { display:block; }
+.ft .en-initiative { width:76px; padding:4px; text-align:center; font-size:20px; appearance:textfield; -moz-appearance:textfield; }
+.en-initiative::-webkit-inner-spin-button { appearance:none; }
+.ft .ft-halves h3 { margin:16px 0 8px; }
+.ft-form { margin-bottom:8px; color:var(--dim); }
+.ft-card details { margin:12px 0; border-top:1px solid var(--line); }
+.ft-card summary { display:flex; align-items:center; min-height:44px; cursor:pointer; color:var(--accent); }
+.ft-card summary::before { content:'›'; width:20px; font-size:22px; }
+.ft-card [open] > summary::before { transform:rotate(90deg) translateX(3px); width:20px; }
+.ft-card summary::-webkit-details-marker { display:none; }
+.ft-card dl { margin-top:12px; }
+.ft-halves .ft-weapon { margin:0 0 12px; padding:0; border:0; }
+/* On a phone: health, then what to do, and the pools and note after that. */
+@media (max-width:759px) {
+  .ft-halves { display:flex; flex-direction:column; }
+  .ft-halves > :first-child, .ft-halves .ft-vitals { display:contents; }
+  .ft-halves > :last-child { order:1; }
+  .ft-halves .ft-pools { order:2; }
+  .ft-halves > :first-child > :not(.ft-vitals) { order:3; }
+}
+/* On a phone on its side there is no height to spare: one row. */
+@media (max-height:500px) {
+  .en-turns[data-running] { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); align-items:center; gap:12px; padding-bottom:6px; }
+  .en-turns[data-running] .ft-line { margin:0; padding-bottom:2px; }
+}
+@media (min-width:760px) {
+  .ft-halves { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:24px; }
+  .ft .ft-halves h3:first-child { margin-top:0; }
+}
+
+/* Before the fight, and lists of enemies. */
+.en-list, .en-add ul { list-style:none; margin:0 0 12px; padding:0; }
+.en .en-list { padding:2px 12px; }
+.en :is(.en-list,.en-add) li { display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid var(--line); }
+.en :is(.en-list,.en-add) li:first-child { border:0; }
+.en li > span { flex:1; min-width:0; }
+.en :is(.en-list,.en-add) li strong { display:block; font:500 16px/1.25 Cinzel,serif; color:var(--ink); }
+.en-list b { font-weight:400; }
+.ft .en-add h3 { margin:0; }
+.en-add .cc-line > button { flex:none; }
+.en-add .en-wide { width:100%; }
+
 .en-card .cc-who span:first-child { min-width:0; }
-.en-card small b { font-weight:500; color:var(--accent); }
-.en-initiative { flex:none; width:76px; text-align:center; }
-.en-initiative small { display:block; font-size:13px; color:var(--dim); }
-.en :is(input,select) { box-sizing:border-box; width:100%; min-height:44px; padding:6px 10px; border:1px solid var(--line); border-radius:4px; background:var(--base); color:var(--ink); font:inherit; }
-.en-initiative input { text-align:center; font-size:20px; padding:4px; appearance:textfield; -moz-appearance:textfield; }
-.en-initiative input::-webkit-inner-spin-button { appearance:none; }
-.en-card .en-note { margin:8px 0; }
-.en > .en-note { margin-bottom:10px; }
-.en-out { opacity:.65; }
-.en-player { padding-top:8px; padding-bottom:4px; }
-/* Next turn stays within reach, below the players. */
-.en-turns { position:sticky; z-index:7; padding:8px 12px; box-shadow:0 6px 14px #000a; }
-.en-card { scroll-margin:300px 0 90px; }
-.en-turns strong { font-family:Cinzel,serif; font-weight:500; font-size:18px; color:var(--accent); }
-.en-turns .cc-line + .cc-line { margin-top:6px; }
+.en > .en-note { margin:0 0 10px; }
 .en-new { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; }
 .en-new label { flex:1 1 220px; color:var(--dim); }
+.en-new select { width:100%; }
 .en-new button { flex:1 0 130px; }
-.en-said { display:flex; align-items:center; gap:12px; }
-.en-said button { min-height:44px; padding:6px 14px; border:1px solid var(--line); border-radius:4px; background:transparent; color:var(--accent); font:inherit; cursor:pointer; }
-.en-card dd { white-space:pre-wrap; }
+.en-said { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 
 /* A whole sheet. The player app removes every margin first, and the sheets count on that. */
 .enemy-sheet { position:fixed; z-index:40; inset:0; font:16px 'EB Garamond',Georgia,serif; overscroll-behavior:none; padding-top:env(safe-area-inset-top); box-sizing:border-box; }
