@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { Popup, action, controls } from '../editions/Popup.jsx';
 import { DieShape, Rolled } from './Dice.jsx';
+import { onAsk } from './ask.js';
 import { MAX_DICE, EASIEST, HARDEST, STANDARD, rerollTens, rollPool } from './dice.js';
 
 // Keep this file identical in the player and DM apps.
@@ -26,6 +27,11 @@ export default function Roller({ log, begin, note, owned = 0, paradox = true, po
   const [difficulty, setDifficulty] = useState(STANDARD);
   const [rolled, setRolled] = useState(null);
   const [wanted, setWanted] = useState(owned);
+  const [asked, setAsked] = useState(null); // what is rolled, when a sheet or a fight filled it in
+  useEffect(() => onAsk((roll) => {
+    setAsked(roll); setRolled(null); setOpen(true);
+    setDice(Math.min(MAX_DICE, Math.max(0, roll.dice))); setDifficulty(roll.difficulty);
+  }), []);
   const paradoxDice = Math.min(wanted, dice);
   useEffect(() => { if (open) setWanted(owned); }, [open, owned]);
   const state = useSyncExternalStore(log.subscribe, log.state);
@@ -35,9 +41,10 @@ export default function Roller({ log, begin, note, owned = 0, paradox = true, po
   const reroll = () => show({ ...rolled, dice: rerollTens(rolled.dice), paradox: rerollTens(rolled.paradox) });
   const about = open && note(state, rolled);
   return <>
-    <button type="button" className="dice-open" aria-label="Roll dice" onClick={() => setOpen(true)}
+    <button type="button" className="dice-open" aria-label="Roll dice" onClick={() => { setAsked(null); setOpen(true); }}
       style={{ background: G.card, color: G.gold, borderColor: G.gold, position }}><DieShape /></button>
-    {open && <Popup title="Roll dice" close={() => setOpen(false)}>
+    {open && <Popup title={asked?.label ?? 'Roll dice'} close={() => setOpen(false)}>
+      {asked && <p className="dice-asked">{asked.parts}</p>}
       <Stepper label="D10" value={dice} set={setDice} />
       {paradox && <Stepper label="Paradox dice" note="of these D10" value={paradoxDice} set={setWanted} max={dice} />}
       <Stepper label="Difficulty" value={difficulty} set={setDifficulty} min={EASIEST} max={HARDEST} less="Lower " more="Higher " />

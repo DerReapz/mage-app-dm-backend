@@ -20,6 +20,8 @@
 .cc main, .cc aside { min-width:0; padding:14px 16px 0; }
 .cc-split { display:grid; grid-template-columns:340px minmax(0,1fr); max-width:1400px; margin:0 auto; }
 .cc-split aside { border-right:1px solid var(--line); }
+/* Beside a fight, the players scroll on their own. */
+.cc-split .cc-beside { position:sticky; top:var(--top); align-self:start; box-sizing:border-box; height:calc(100vh - var(--top)); height:calc(100dvh - var(--top)); overflow-y:auto; overscroll-behavior:contain; }
 .cc-tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px; }
 .cc .cc-tabs button { flex:1 0 auto; padding:6px 10px; }
 
