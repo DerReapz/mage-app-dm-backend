@@ -46,3 +46,13 @@
 .history-iv .iv-ties li::before { content:none; }
 .history-iv .iv-choice { display:flex; align-items:center; gap:10px; min-height:42px; color:var(--ink); }
 .history-iv .iv-choice input { width:22px; height:22px; flex:none; margin:0; accent-color:var(--accent); color-scheme:dark; }
+/* The notes stand beside the chart where there is room, and below it on a phone. */
+.history-iv .iv-beside { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); grid-template-rows:auto 1fr; gap:4px 18px; align-items:start; }
+.history-iv .iv-beside > :nth-child(2) { grid-row:span 2; }
+.history-iv .iv-beside > div { min-width:0; }
+.history-iv .iv-notes h4 { margin:16px 0 4px; color:var(--accent); font-weight:600; }
+.history-iv .iv-notes textarea { box-sizing:border-box; resize:vertical; field-sizing:content; max-height:50vh; min-height:3.6em; }
+.history-iv .iv-notes small { color:var(--dim); font-size:14px; }
+.history-iv .iv-entry { border-left:1px solid var(--accent); margin:8px 0; padding:2px 0 2px 12px; }
+.history-iv .iv-entry > div:not(.iv-row) { white-space:pre-wrap; overflow-wrap:anywhere; }
+.history-iv .iv-entry > .iv-row { margin:0; }

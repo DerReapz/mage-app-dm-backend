@@ -37,3 +37,16 @@ export function step(everyone, { round, turn }, way = 1) {
   if (next < 0) return round > 1 ? { round: round - 1, turn: line.at(-1).id } : { round, turn: null };
   return { round, turn: line[next].id };
 }
+
+// The parts of the list. Until the fight starts everyone keeps their place, so that nothing moves while the
+// DM enters initiatives. After that it is the turn order, with those who get no turn below it.
+export function groups(everyone, started) {
+  const inFight = everyone.filter((e) => !e.out), out = inOrder(everyone).filter((e) => e.out);
+  if (!started) return { turns: inFight, waiting: [], out };
+  const turns = acting(everyone);
+  return { turns, waiting: inOrder(inFight).filter((e) => !turns.includes(e)), out };
+}
+
+// What the players may see of a fight: who acts in which order, by name, and nothing else about anybody.
+export const shown = (everyone, { round, turn }) => (turn ? { round, turn, line: acting(everyone).map(({ id, name, player }) => ({ id, name, ...(player && { player: player.player_id }) })) }
+  : { round: 1, turn: null, line: [] });
