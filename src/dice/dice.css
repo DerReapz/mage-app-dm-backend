@@ -72,5 +72,6 @@
 .dice-entry { max-width:640px; margin:0 auto 12px; padding:14px 16px 18px; border:1px solid #aa936166; border-radius:8px; background:#191819; color:#ebe6db; }
 .dice-entry header { display:flex; justify-content:space-between; align-items:baseline; gap:12px; overflow-wrap:anywhere; }
 .dice-entry header strong { font-size:18px; font-weight:600; color:#f8dfac; }
+.dice-for { margin:4px 0 0; font-size:17px; overflow-wrap:anywhere; }
 .dice-entry time { flex:none; font-size:14px; color:#c9c0ae; }
 .dice-entry h3 { margin-top:8px; }

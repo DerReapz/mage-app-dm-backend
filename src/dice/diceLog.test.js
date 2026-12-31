@@ -72,3 +72,15 @@ test('only the DM says who sees a roll, so players can use an older database', a
   await log.send({ ...roll('r3'), everyone: true });
   assert.deepEqual(calls.map((c) => ['p_public' in c[3], c[3].p_public]), [[false, undefined], [true, false], [true, true]]);
 });
+
+test('sends what the roll is for, and does without where the database cannot keep it', async () => {
+  const { log, calls } = setup();
+  await log.send({ ...roll('r1'), action: 'Swing from the chandelier' });
+  await log.send({ ...roll('r2'), action: undefined });
+  assert.deepEqual(calls.map((c) => ['p_action' in c[3], c[3].p_action]), [[true, 'Swing from the chandelier'], [false, undefined]]);
+  const old = setup([{ code: 'PGRST202' }, null, { code: 'PGRST202' }, { code: 'PGRST202' }]);
+  await old.log.send({ ...roll('r1'), action: 'Dodge' });
+  assert.deepEqual([old.log.state(), old.calls.map((c) => c[3].p_action), old.calls[1][2]], ['sent', ['Dodge', undefined], [[10, 4]]]);
+  await old.log.send({ ...roll('r2'), action: 'Dodge' });
+  assert.deepEqual([old.log.state(), old.calls.length], ['missing', 4]);
+});

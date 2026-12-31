@@ -26,6 +26,11 @@ export function createDiceLog(call, account, { later = setTimeout, cancel = clea
         if (waiting.get(key) === roll) waiting.delete(key);
         pause = 0;
         become('sent');
+      } else if (error.code === 'PGRST202' && 'p_action' in roll.args) { // Before database update 039, without the name.
+        if (waiting.get(key) === roll) {
+          const { p_action, ...args } = roll.args;
+          waiting.set(key, { ...roll, args });
+        }
       } else if (error.code === 'PGRST202') { // The database update is not in place yet.
         waiting.clear();
         become('missing');
@@ -48,12 +53,13 @@ export function createDiceLog(call, account, { later = setTimeout, cancel = clea
     flush,
     // chronicles: [{ id, roll }], with an ID of the roll for each chronicle.
     // everyone: only from the DM, who chooses whether the players see the roll.
-    send({ chronicles, difficulty, dice, paradox, everyone }) {
+    // action: what the roll is for, when a sheet or a fight filled it in.
+    send({ chronicles, difficulty, dice, paradox, everyone, action }) {
       const who = account();
       if (!who) return undefined;
       for (const { id, roll } of chronicles) {
         waiting.set(roll, { account: who, args: { p_id: roll, p_session: id, p_difficulty: difficulty, p_dice: dice, p_paradox: paradox,
-          ...(everyone === undefined ? {} : { p_public: everyone }) } });
+          ...(everyone === undefined ? {} : { p_public: everyone }), ...(action ? { p_action: action } : {}) } });
       }
       return flush();
     },

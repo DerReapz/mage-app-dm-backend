@@ -63,3 +63,13 @@
 .ft-made strong, .ft-made small { display:block; }
 .ft-made strong { font-size:20px; }
 .ft .ft-made .ft-main { flex:none; min-width:104px; }
+.ft-custom { display:grid; gap:10px; }
+.ft-custom :is(input,select) { display:block; width:100%; }
+.ft-custom label { color:var(--dim); font-size:14px; }
+.ft-custom label select { margin-top:3px; font-size:16px; }
+.ft-more > summary { display:flex; align-items:center; gap:8px; min-height:44px; cursor:pointer; list-style:none; color:var(--accent); }
+.ft-more > summary::-webkit-details-marker { display:none; }
+.ft-more > summary::before { content:'›'; width:14px; font-size:22px; text-align:center; }
+.ft-more[open] > summary::before { transform:rotate(90deg); }
+.ft-more > summary > strong { margin-left:auto; color:var(--ink); }
+.ft-more > summary > .ft-bad { color:var(--bad); }

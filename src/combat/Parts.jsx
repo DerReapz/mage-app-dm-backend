@@ -91,6 +91,20 @@ export function Weapons({ who, by }) {
   });
 }
 
+// A roll of somebody's own: what they do, in their words, with any attribute and ability.
+export function Custom({ who, by }) {
+  const [name, setName] = useState(''), [attribute, setAttribute] = useState('Dexterity'), [ability, setAbility] = useState('');
+  const roll = pool(who, attribute, ability), label = name.trim() || [attribute, ability].filter(Boolean).join(' + ');
+  const choose = (what, value, set, from, none) => <label>{what}<select aria-label={what} value={value} onChange={(e) => set(e.target.value)}>
+    {none && <option value="">{none}</option>}{Object.entries(from).map(([key, n]) => <option key={key} value={key}>{key} {n}</option>)}</select></label>;
+  return <div className="ft-custom">
+    <input aria-label="What happens" placeholder="Such as: swing from the chandelier" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+    <div className="ft-rolls">{choose('Attribute', attribute, setAttribute, who.attributes)}{choose('Ability', ability, setAbility, who.abilities, 'None')}</div>
+    <div className="ft-row ft-made"><span><strong>{dice(roll.dice)}</strong><small>{roll.parts}</small></span>
+      <button type="button" className="ft-main" onClick={() => askRoll({ ...roll, label: by ? `${by} · ${label}` : label })}>Roll</button></div>
+  </div>;
+}
+
 // Every attribute and ability. Two taps make a roll of them.
 export function Stats({ who, by }) {
   const [attribute, setAttribute] = useState('Dexterity'), [ability, setAbility] = useState(null), [all, setAll] = useState(false);

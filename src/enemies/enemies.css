@@ -1,5 +1,5 @@
 .en .cc-main { background:var(--accent); color:var(--base); }
-.en .en-note { width:100%; margin:12px 0 0; }
+.en .en-note { width:100%; margin:12px 0; }
 
 /* Whose turn it is and the turn order, always in reach. */
 .en-turns { position:sticky; top:var(--under); z-index:7; margin:0 -16px 12px; padding:8px 16px 4px; border-bottom:1px solid var(--line); background:var(--page); }
