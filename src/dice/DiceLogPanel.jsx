@@ -54,6 +54,7 @@ export default function DiceLogPanel({ sessionId, dmId, empty }) {
           {dmId === roll.player_id && <span className="dice-tag">{roll.is_public ? 'Public' : 'Private'}</span>}</div>
         <time dateTime={roll.created_at}>{when(roll.created_at)}</time>
       </header>
+      {roll.action && <p className="dice-for">{roll.action}</p>}
       <Rolled roll={roll} />
     </article>)}
     {more && <button onClick={() => setLimit((n) => n + PAGE)} style={{ display: 'block', margin: '0 auto 20px', minHeight: 44, padding: '8px 18px',

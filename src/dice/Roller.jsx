@@ -37,7 +37,7 @@ export default function Roller({ log, begin, note, owned = 0, paradox = true, po
   const state = useSyncExternalStore(log.subscribe, log.state);
   const show = (next) => { setRolled(next); log.send(next); };
   // The difficulty belongs to the roll. Changing it afterwards is for the next one.
-  const roll = () => show({ ...begin(), key: (rolled?.key ?? 0) + 1, difficulty, ...rollPool(dice, paradoxDice) });
+  const roll = () => show({ ...begin(), action: asked?.label, key: (rolled?.key ?? 0) + 1, difficulty, ...rollPool(dice, paradoxDice) });
   const reroll = () => show({ ...rolled, dice: rerollTens(rolled.dice), paradox: rerollTens(rolled.paradox) });
   const about = open && note(state, rolled);
   return <>

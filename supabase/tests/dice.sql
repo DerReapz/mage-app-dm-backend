@@ -1,4 +1,4 @@
--- Rules of migrations 025 and 026: who may log a roll, who reads it, and that dice cannot change.
+-- Rules of migrations 025, 026 and 039: who may log a roll, who reads it, what it was for, and that dice cannot change.
 -- Disposable, empty database only. Rolls everything back.
 \set ON_ERROR_STOP on
 begin;
@@ -23,6 +23,10 @@ insert into profiles(id,handle) values(:'dm','Dee'),(:'ada','Ada'),(:'bo','Bo'),
 \set t '00000000-0000-4000-8000-0000000000bb'
 \set r1 '00000000-0000-4000-8000-000000000001'
 \set r2 '00000000-0000-4000-8000-000000000002'
+\set n1 '00000000-0000-4000-8000-000000000101'
+\set n2 '00000000-0000-4000-8000-000000000102'
+\set n3 '00000000-0000-4000-8000-000000000103'
+\set n4 '00000000-0000-4000-8000-000000000104'
 insert into game_sessions(id,dm_id,name) values(:'s',:'dm','QA'),(:'t',:'cy','Other');
 insert into session_members(session_id,player_id) values(:'s',:'ada'),(:'s',:'bo'),(:'t',:'ada');
 insert into characters(session_id,player_id,name,source_char_id,edition_id,schema_version,sheet) values(:'s',:'ada','Aria','aria','mage-ascension-2e',1,'{}');
@@ -67,6 +71,17 @@ select pg_temp.fails('select pg_temp.dm_roll(''6'',''[[2]]'',true)','%cannot be 
 select pg_temp.is('the DM sees all of it',(select count(*)::int from dice_rolls),5);
 select pg_temp.me(:'ada'); select pg_temp.is('players see only what is public',pg_temp.log(),'Dee 6 [[10], [8]] [[]]');
 select pg_temp.fails('select pg_temp.dm_roll(''8'',''[[2]]'',true)','Only the DM can roll for everyone');
+-- ── What a roll is for ──
+select pg_temp.me(:'dm');
+select log_roll(:'n1',:'s',6,'[[2]]','[[]]',true,'  Black Suit · Dodge ');
+select log_roll(:'n1',:'s',6,'[[2]]','[[]]',true,'Something else');
+select log_roll(:'n2',:'s',6,'[[2]]','[[]]',false,repeat('é',300)); select log_roll(:'n3',:'s',6,'[[2]]','[[]]',false,'  ');
+select pg_temp.is('the first name stays',(select action from dice_rolls where id=:'n1'),'Black Suit · Dodge');
+select pg_temp.is('long names are cut',(select char_length(action) from dice_rolls where id=:'n2'),200);
+select pg_temp.is('no name is no name',(select count(*)::int from dice_rolls where action is null and id in (:'n3',:'r1')),2);
+select pg_temp.me(:'ada'); select pg_temp.is('players read the name of a public roll only',(select string_agg(action,',') from dice_rolls),'Black Suit · Dodge');
+select log_roll(p_id=>:'n4',p_session=>:'s',p_difficulty=>6,p_dice=>'[[2]]',p_paradox=>'[[]]',p_action=>'Swing');
+select pg_temp.me(:'dm'); select pg_temp.is('the DM reads a player''s own action',(select action from dice_rolls where id=:'n4'),'Swing');
 select pg_temp.me(:'eve'); select pg_temp.is('strangers still see nothing',pg_temp.log(),null::text);
 select pg_temp.me(:'cy'); select pg_temp.is('nor does another DM',pg_temp.log(),null::text);
 reset role; set local role anon; select pg_temp.fails('select pg_temp.roll(''4'',6,''[[5]]'')','permission denied%'); reset role;
