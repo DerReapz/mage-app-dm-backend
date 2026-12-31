@@ -3,7 +3,7 @@ import { describeCharacter } from '../lib/characterEdition.js';
 import { cabalError } from '../lib/cabalEditor.js';
 import { Popup, action, controls } from '../editions/Popup.jsx';
 import { quick } from '../command/QuickCard.jsx';
-import { Rolls, Stats, Timeline, Vitals, Weapons } from '../combat/Parts.jsx';
+import { Custom, Rolls, Stats, Timeline, Vitals, Weapons } from '../combat/Parts.jsx';
 import { fighter, formsOf } from '../combat/pools.js';
 import { applyChange, condition, levelsOf, readTracks, tracksOf } from '../tracks/tracks.js';
 import { atAGlance, copyEnemy, describeEnemy, enemyEditions, intoFight, newEnemy, usualEdition } from './enemies.js';
@@ -49,6 +49,7 @@ function Card({ name, about, edition, sheet, values, off, change, form, setForm,
         <Weapons who={who} by={name} />
         {who.armour && <p>Armour: {who.armour}</p>}
         <Rolls who={who} by={name} />
+        <details><summary>Custom action</summary><Custom who={who} by={name} /></details>
         <details><summary>Stats and other rolls</summary><Stats who={who} by={name} />
           <dl>{atAGlance(sheet).filter(([label]) => !['Attributes', 'Abilities', 'Weapons', 'Armour', 'Arete'].includes(label)).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></details>
       </div>
