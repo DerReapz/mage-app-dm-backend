@@ -16,6 +16,8 @@ Then run `migrations/037_fight_turns.sql` for the turn order that players see, w
 
 Then run `migrations/038_people_notes.sql` for biographies and logs on the Cabal charts and the relationship map, which came with version 2.4.28. Also safe to re-run, and older apps keep working alongside it. Without it, players can write on their own sheet, but nobody sees each other's words, and the DM is told that the update is missing.
 
+Then run `migrations/039_roll_names.sql` to see in the Dice Log what each roll was for, which came with version 2.4.30. Also safe to re-run, and older apps keep working alongside it. Without it, rolls arrive without a name. Run it again if you ever run 026 again.
+
 This read-only query shows what is in place:
 
 ```sql
@@ -24,7 +26,8 @@ select to_regclass('public.sheet_edits') is not null as has_032,
        to_regprocedure('public.shared_notes(uuid,uuid)') is not null as has_035,
        to_regclass('public.dm_enemies') is not null as has_036,
        to_regclass('public.fight_turns') is not null as has_037,
-       to_regprocedure('public.people_notes(uuid)') is not null as has_038;
+       to_regprocedure('public.people_notes(uuid)') is not null as has_038,
+       to_regprocedure('public.log_roll(uuid,uuid,integer,jsonb,jsonb,boolean,text)') is not null as has_039;
 ```
 
 ## How it works
