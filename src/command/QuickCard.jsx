@@ -46,7 +46,7 @@ export function quick(row, editor) {
   const state = editor?.state();
   const off = !state?.ready;
   const note = !supported ? 'This sheet can only be looked at.'
-    : !tracks.length ? 'Health of the older Mage profile can only be changed by the player.'
+    : !tracks.length ? 'Health on this sheet can only be changed by the player.'
     : !row.source_char_id ? 'Shared by an old version of the player app. Ask the player to use Push Now in Settings.'
     : state?.error ? cabalError(state.error, 'Changing health here needs database update 032.')
     : off ? 'Opening…' : state.pending ? 'Saving…'
