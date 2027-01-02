@@ -19,6 +19,19 @@ export function keepSame(before, after) {
 export const withValues = (row, values) => (values
   ? applyChange(row.edition_id, row.sheet, diffValues(readTracks(row.edition_id, row.sheet), values)) : row.sheet);
 
+// The characters are read again at every change, and the answers can arrive in another order.
+// One that is older than what is shown is left out.
+export function answerOrder() {
+  let asked = 0, shown = 0;
+  return {
+    ask: () => ++asked,
+    use: (n) => n >= shown && !!(shown = n),
+    newest: (n) => n === asked,
+    busy: () => shown < asked,
+    forget: () => { shown = asked + 1; }, // whatever was asked until now
+  };
+}
+
 // What a page has left over, as [field, text]. A damaged sheet can have something else than text there.
 export const asText = (left) => left.map(([field, value]) => [field, typeof value === 'string' ? value : JSON.stringify(value) ?? '']);
 

@@ -48,7 +48,7 @@ export default function Characters({ session, players, editor, loading, known, b
     return () => {
       page.inert = false;
       const tile = [...tiles.children].find((t) => t.dataset.character === last.current);
-      if (!tile) return;
+      if (!tile || left) return; // `left`: a chart takes its place
       tile.focus({ preventScroll: true });
       if (last.current === from.current) return;
       const { top, bottom } = tile.firstElementChild.getBoundingClientRect(), edge = tabs.getBoundingClientRect().bottom;

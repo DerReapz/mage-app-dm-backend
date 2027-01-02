@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { asText, byName, keepSame, pools, withValues } from './characters.js';
+import { answerOrder, asText, byName, keepSame, pools, withValues } from './characters.js';
 import { blank as mage } from '../editions/mage-ascension-2e/schema.js';
 import { blank as werewolf } from '../editions/werewolf-the-apocalypse-2e/schema.js';
 import { readTracks } from '../tracks/tracks.js';
@@ -70,4 +70,24 @@ test('a name that is not text does not stop the list', () => {
 test('whatever did not fit on a page can be shown', () => {
   assert.deepEqual(asText([['Gear', 'Rope'], ['Gear', { name: 'Rope' }], ['Gear', 7], ['Gear', undefined]]),
     [['Gear', 'Rope'], ['Gear', '{"name":"Rope"}'], ['Gear', '7'], ['Gear', '']]);
+});
+
+test('only an answer older than what is shown is left out', () => {
+  const order = answerOrder();
+  const one = order.ask(), two = order.ask(), three = order.ask();
+  assert.equal(order.busy(), true);
+  assert.equal(order.use(one), true, 'shown while later ones are still on their way');
+  assert.equal(order.use(three), true);
+  assert.equal(order.use(two), false);
+  assert.equal(order.newest(three), true);
+  assert.equal(order.newest(two), false);
+  assert.equal(order.busy(), false);
+});
+
+test('an answer from before a player left is not shown', () => {
+  const order = answerOrder(), before = order.ask();
+  order.forget();
+  const after = order.ask();
+  assert.equal(order.use(before), false);
+  assert.equal(order.use(after), true);
 });

@@ -9,7 +9,7 @@ import { useTabs } from '../lib/backButton.js';
 import StoryLogPanel from '../components/StoryLogPanel.jsx';
 import DiceLogPanel from '../dice/DiceLogPanel.jsx';
 import Characters from '../characters/Characters.jsx';
-import { byName, keepSame } from '../characters/characters.js';
+import { answerOrder, byName, keepSame } from '../characters/characters.js';
 import CommandCentre from '../command/CommandCentre.jsx';
 import { useNotebook } from '../command/useNotebook.js';
 import { useTracks } from '../command/useTracks.js';
@@ -76,7 +76,9 @@ export default function SessionDetailScreen({ session, onBack, onOpenChart }) {
   const [rows,    setRows]    = useState([]);
   const [loading, setLoading] = useState(true);
   const [known,   setKnown]   = useState(false); // the characters were read at least once
-  const newest = useRef(0);
+  const [answers] = useState(answerOrder);
+  const shown = useRef(rows);
+  shown.current = rows;
   const [toast,   setToast]   = useState('');
   const [tab, setTab, previousTab] = useTabs(
     () => localStorage.getItem(LAST_TAB_PREFIX + session.id) || 'command',
@@ -96,16 +98,14 @@ export default function SessionDetailScreen({ session, onBack, onOpenChart }) {
   };
 
   const load = async () => {
-    const mine = ++newest.current;
+    const mine = answers.ask();
     setLoading(true);
     // RLS lets the DM see all characters in their sessions.
     const { data, error } = await sessionCharacters(supabase, session.id);
-    // A later read is on its way, and this answer may be older than what is shown.
-    if (mine !== newest.current) return;
     // Without a connection the DM keeps what was there.
-    if (error) toast2(error.message);
-    else { setRows((before) => keepSame(before, data || [])); setKnown(true); }
-    setLoading(false);
+    if (error) { if (answers.newest(mine)) toast2(error.message); }
+    else if (answers.use(mine)) { setRows((before) => keepSame(before, data || [])); setKnown(true); }
+    if (answers.newest(mine)) setLoading(false);
   };
 
   useEffect(() => { load(); }, [session.id]);
@@ -122,7 +122,13 @@ export default function SessionDetailScreen({ session, onBack, onOpenChart }) {
       // never matches them. Without this a player who leaves stays listed.
       .on('postgres_changes',
         { event: 'DELETE', schema: 'public', table: 'characters' },
-        ({ old }) => { setRows((prev) => prev.filter((r) => r.id !== old?.id)); load(); },
+        ({ old }) => {
+          // Someone in another chronicle, unless a read that is under way still has them.
+          if (!answers.busy() && !shown.current.some((r) => r.id === old?.id)) return;
+          setRows((prev) => prev.filter((r) => r.id !== old?.id));
+          answers.forget();
+          load();
+        },
       )
       // Catch a change made before the channel joined, or while it was away.
       .subscribe((status) => { if (status === 'SUBSCRIBED') load(); });
