@@ -39,7 +39,7 @@
 .ch-names { flex:none; display:flex; gap:6px; padding:0 14px 8px; scroll-padding:0 14px; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; border-bottom:1px solid var(--line); }
 .ch-names::-webkit-scrollbar, .ch-deck::-webkit-scrollbar { display:none; }
 .ch .ch-names button { flex:1 0 auto; max-width:190px; overflow:hidden; padding:3px 10px; line-height:1.2; text-align:left; text-overflow:ellipsis; white-space:nowrap; color:var(--ink); }
-.ch-names small { display:block; font-size:13px; color:var(--dim); }
+.ch-names small { display:block; overflow:hidden; text-overflow:ellipsis; font-size:13px; color:var(--dim); }
 .ch :is(.ch-pages,.ch-names) button[aria-pressed=true] { border-color:var(--accent); background:#c8a84b26; color:var(--accent); }
 @media (min-width:700px) { .ch-pages { order:0; flex:none; padding:0; } }
 

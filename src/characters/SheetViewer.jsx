@@ -71,8 +71,9 @@ export default function SheetViewer({ players, editor, row, first, choose, close
   const onFail = useCallback(() => setFailed(sheet), [sheet]);
   const more = ROMAN.flatMap((_, i) => left[row.id + i] || []);
 
+  const wider = players.filter((p) => editor(p.id)?.state().error).length; // names with more beside them
   useEffect(() => { shut.current.focus({ preventScroll: true }); }, []);
-  useEffect(() => { names.current.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [row.id]);
+  useEffect(() => { names.current.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [row.id, wider]);
   const at = () => Math.round(deck.current.scrollLeft / deck.current.clientWidth);
   const turn = (to) => deck.current?.scrollTo({ left: to * deck.current.clientWidth, behavior: 'instant' });
   useEffect(() => {
