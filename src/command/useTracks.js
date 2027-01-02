@@ -6,8 +6,8 @@ import { tracksOf } from '../tracks/tracks.js';
 
 const adjustable = (row) => !!row.source_char_id && describeCharacter(row).supported && Object.keys(tracksOf(row.edition_id)).length > 0;
 
-// One editor for each character with tracks, kept while the command centre is open, so that
-// every part of it shows the same numbers. Returns id => editor.
+// One editor for each character with tracks, kept while Command or Characters is open, so that
+// every part of them shows the same numbers. Returns id => editor.
 export function useTracks(rows, sessionId) {
   const [, redraw] = useReducer((n) => n + 1, 0);
   const editors = useRef(new Map()); // character id -> { editor, source, edition, sheet }

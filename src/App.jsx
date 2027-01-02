@@ -10,7 +10,6 @@ import { sessionCharacters } from './lib/characterEdition.js';
 import LoginScreen          from './screens/LoginScreen.jsx';
 import SessionsListScreen   from './screens/SessionsListScreen.jsx';
 import SessionDetailScreen, { startAtCommand } from './screens/SessionDetailScreen.jsx';
-import CharacterSheetView   from './screens/CharacterSheetView.jsx';
 import DmRoller             from './dice/DmRoller.jsx';
 import CabalScreen          from './screens/CabalScreen.jsx';
 
@@ -33,8 +32,7 @@ function Screens({ onUser, backup }) {
   const [user,    setUser]    = useState(null);
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState(null);  // selected game_session row
-  const [char,    setChar]    = useState(null);  // selected character row
-  const [chart,   setChart]   = useState(false); // that character's Cabal chart instead of the sheet
+  const [char,    setChar]    = useState(null);  // the character row whose Cabal chart is open
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -58,8 +56,8 @@ function Screens({ onUser, backup }) {
     homeChronicle(supabase, user.id).then((s) => { if (s) setSession((now) => { if (now) return now; startAtCommand(s.id); return s; }); }, () => {});
   }, [user?.id]);
 
-  // Keep an open sheet live. The roster, which has its own subscription, is
-  // unmounted while a sheet is shown.
+  // Keep an open chart live. The roster, which has its own subscription, is
+  // unmounted while a chart is shown.
   useEffect(() => {
     if (!char?.id) return undefined;
     const id = char.id;
@@ -75,7 +73,7 @@ function Screens({ onUser, backup }) {
         { event: 'UPDATE', schema: 'public', table: 'characters', filter: `id=eq.${id}` },
         refresh,
       )
-      // Catch an edit made between opening the sheet and the channel joining.
+      // Catch an edit made between opening the chart and the channel joining.
       .subscribe((status) => { if (status === 'SUBSCRIBED') refresh(); });
     return () => { active = false; supabase.removeChannel(ch); };
   }, [char?.id]);
@@ -97,12 +95,8 @@ function Screens({ onUser, backup }) {
   // The DM's dice are on every page of a chronicle, with room to scroll clear of the button.
   const withDice = (page) => <>{page}<div style={{ height: 50, background: G.bg }} /><DmRoller sessionId={session.id} userId={user.id} /></>;
 
-  if (char && chart) {
-    return withDice(<CabalScreen character={char} sessionId={session.id} onBack={() => { setChart(false); setChar(null); }} />);
-  }
-
   if (char) {
-    return withDice(<CharacterSheetView character={char} onBack={() => setChar(null)} />);
+    return withDice(<CabalScreen character={char} sessionId={session.id} onBack={() => setChar(null)} />);
   }
 
   if (session) {
@@ -110,8 +104,7 @@ function Screens({ onUser, backup }) {
       <SessionDetailScreen
         session={session}
         onBack={() => setSession(null)}
-        onOpenChar={(c) => setChar(c)}
-        onOpenChart={(c) => { setChart(true); setChar(c); }}
+        onOpenChart={setChar}
       />,
     );
   }

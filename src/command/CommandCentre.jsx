@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { useTheme } from '../context/ThemeContext.jsx';
+import { colourVars, useTheme } from '../context/ThemeContext.jsx';
 import { canReward, chartName, describeCharacter, rewardEditions } from '../lib/characterEdition.js';
 import { homeKey } from '../lib/home.js';
 import { supabase } from '../lib/supabase.js';
@@ -12,7 +12,6 @@ import Notes from '../notes/Notes.jsx';
 import QuickCard, { standing } from './QuickCard.jsx';
 import { Details, History } from './PlayerFile.jsx';
 import SharedNotes from './SharedNotes.jsx';
-import { useTracks } from './useTracks.js';
 import './command.css';
 
 const GROUP = [['quick', 'Quick'], ['combat', 'Combat'], ['map', 'Relationships'], ['notes', 'Notes']];
@@ -41,7 +40,8 @@ const pages = (players) => [
 let last = {};
 
 // The DM's main screen: every player at a glance, with the one chosen beside them.
-export default function CommandCentre({ session, rows, loading, refresh, bar, notebook, enemies }) {
+// `players` are the rows by name, and `editor` returns the track editor of a character id.
+export default function CommandCentre({ session, rows, players, editor, loading, refresh, bar, notebook, enemies }) {
   const G = useTheme();
   const [chosen, setChosen] = useState(last.session === session.id ? last.chosen : null);
   const [section, setSection] = useState(last.session === session.id ? last.section : 'quick');
@@ -65,9 +65,6 @@ export default function CommandCentre({ session, rows, loading, refresh, bar, no
     return () => watch.disconnect();
   }, []);
 
-  // By name, because the roster itself moves whoever changed last to the front.
-  const players = useMemo(() => rows.slice().sort((a, b) => describeCharacter(a).name.localeCompare(describeCharacter(b).name) || (a.id < b.id ? -1 : 1)), [rows]);
-  const editor = useTracks(players, session.id);
   const player = players.find((p) => p.id === chosen);
   const supported = player && describeCharacter(player).supported;
   const sections = (player ? PLAYER : GROUP).filter(([id]) => (id !== 'quick' || !split) && (supported || !['details', 'history'].includes(id) || !player));
@@ -97,8 +94,7 @@ export default function CommandCentre({ session, rows, loading, refresh, bar, no
   // Below the DM's own note on a player is what that player shares.
   const shares = ({ subject }) => { const p = players.find((p) => about(p) === subject); return p && <SharedNotes session={session.id} player={p.player_id} />; };
 
-  const colours = { '--accent': G.gold, '--ink': G.text, '--base': G.surface, '--card': G.card, '--line': G.border, '--dim': G.textDim, '--page': G.bg, '--bad': '#e0706a' };
-  return <div ref={root} className="cc" style={colours}>
+  return <div ref={root} className="cc" style={colourVars(G)}>
     <nav className="cc-strip" aria-label="Players" style={fighting ? { display: 'none' } : { top }}>
       <button type="button" data-back={player ? '' : undefined} aria-pressed={!player} onClick={() => go(null, 'quick')}>Everyone<small>{players.length} {players.length === 1 ? 'player' : 'players'}</small></button>
       {players.map((p) => { const state = standing(p, editor(p.id)); return <button key={p.id} type="button" aria-pressed={p.id === chosen} onClick={() => go(p.id)}>

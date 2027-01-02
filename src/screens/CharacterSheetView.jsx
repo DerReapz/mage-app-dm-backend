@@ -1,6 +1,7 @@
 import MummyView from './MummyView.jsx';
 import WerewolfView from './WerewolfView.jsx';
 import ChangelingView from './ChangelingView.jsx';
+import WorldOfDarknessView from './WorldOfDarknessView.jsx';
 import SecondEditionView from './SecondEditionView.jsx';
 import { describeCharacter, editions, narrativeFields } from '../lib/characterEdition.js';
 import { useMemo } from 'react';
@@ -14,6 +15,7 @@ const views = {
   'mummy-the-resurrection': MummyView,
   'werewolf-the-apocalypse-2e': WerewolfView,
   'changeling-the-dreaming-2e': ChangelingView,
+  'world-of-darkness': WorldOfDarknessView,
 };
 
 function Track({ values, kind }) {
