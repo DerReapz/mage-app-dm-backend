@@ -98,7 +98,7 @@ export default function SheetViewer({ players, editor, row, first, choose, close
     </header>
     <nav ref={names} className="ch-names" aria-label="Players">{players.map((p) => { const now = standing(p, editor(p.id));
       return <button key={p.id} type="button" aria-pressed={p.id === row.id} onClick={() => { setPage(Math.min(page, 3)); choose(p.id); }}>
-        {describeCharacter(p).name}<small className={now && now !== 'Unhurt' ? 'ch-hurt' : ''}>{now || 'View only'}</small></button>; })}</nav>
+        {describeCharacter(p).name}<small className={now && now !== 'Unhurt' ? 'ch-hurt' : ''}>{now || 'View only'}{editor(p.id)?.state().error && ' · out of date'}</small></button>; })}</nav>
     {pages ? <Pages key={row.id} {...{ deck, Page, sheet, page, setPage, more, onLeft, onFail }} />
       : <div className="ch-text"><CharacterSheetView character={row} /></div>}
   </section>, document.body);

@@ -132,7 +132,8 @@ export default function SessionDetailScreen({ session, onBack, onOpenChart }) {
       )
       // Catch a change made before the channel joined, or while it was away.
       .subscribe((status) => { if (status === 'SUBSCRIBED') load(); });
-    return () => { supabase.removeChannel(ch); };
+    window.addEventListener('online', load);
+    return () => { window.removeEventListener('online', load); supabase.removeChannel(ch); };
   }, [session.id]);
 
   return (
