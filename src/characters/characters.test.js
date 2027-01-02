@@ -88,6 +88,7 @@ test('an answer from before a player left is not shown', () => {
   const order = answerOrder(), before = order.ask();
   order.forget();
   const after = order.ask();
+  assert.equal(order.busy(), true, 'so a second one who leaves counts too');
   assert.equal(order.use(before), false);
   assert.equal(order.use(after), true);
 });

@@ -22,12 +22,12 @@ export const withValues = (row, values) => (values
 // The characters are read again at every change, and the answers can arrive in another order.
 // One that is older than what is shown is left out.
 export function answerOrder() {
-  let asked = 0, shown = 0;
+  let asked = 0, shown = 0, used = 0;
   return {
     ask: () => ++asked,
-    use: (n) => n >= shown && !!(shown = n),
+    use: (n) => n >= shown && !!(shown = used = n),
     newest: (n) => n === asked,
-    busy: () => shown < asked,
+    busy: () => used < asked,
     forget: () => { shown = asked + 1; }, // whatever was asked until now
   };
 }
