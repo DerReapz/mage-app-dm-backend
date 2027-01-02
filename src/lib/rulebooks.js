@@ -5,8 +5,9 @@ import { editions } from './characterEdition.js';
 export const PIECE = 8 * 1024 * 1024, LARGEST = 500 * 1024 * 1024;
 const TRIES = 5;
 
-// The editions of the player app, also those without a page of their own here.
-const { 'mage-ascension-unconfirmed': older, ...known } = editions;
+// The editions of the player app, also those without a page of their own here. Other games
+// share one edition, so a book uploaded for it would open on the sheets of all of them.
+const { 'mage-ascension-unconfirmed': older, 'world-of-darkness': _others, ...known } = editions;
 export const bookEditions = [
   ...Object.entries(known).map(([id, { label }]) => ({ id, label })),
   { id: 'mage-ascension-m20', label: 'Mage · 20th Anniversary Edition' },

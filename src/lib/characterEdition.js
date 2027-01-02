@@ -1,3 +1,5 @@
+import { ID as OTHER_GAME, validate, willpower } from '../editions/world-of-darkness/schema.js';
+
 const currentProfile = 'mage-ascension-unconfirmed';
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const scalar = value => value == null || ['string', 'number', 'boolean'].includes(typeof value);
@@ -83,6 +85,9 @@ export const editions = {
     group: s => s.identity.tribe, rating: ['Rank', s => s.rank], reward: 'Werewolf', update: '027' },
   'changeling-the-dreaming-2e': { label: 'Changeling · The Dreaming, 2nd Edition', check: changeling, unnamed: 'Unnamed changeling', chart: 'Motley chart',
     group: s => [s.identity.kith, s.identity.seeming].filter(Boolean).join(' '), rating: ['Glamour', s => s.glamour], reward: 'Changeling', update: '030' },
+  // Any other game. Its sheet describes itself, so one entry is enough for all of them.
+  [OTHER_GAME]: { label: 'World of Darkness · other game', check: sheet => validate(sheet).valid, unnamed: 'Unnamed character', chart: 'Group chart',
+    group: s => s.game.name, rating: ['Willpower', willpower] },
   [currentProfile]: { ...mage, label: 'Mage · edition unconfirmed', check: compatible },
 };
 const editionOf = id => Object.hasOwn(editions, id) ? editions[id] : mage;

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { sheetOf } from '../editions/world-of-darkness/schema.js';
+import { bookEditions } from './rulebooks.js';
 import { canReward, characterSummary, chartName, describeCharacter, editions, narrativeFields, rewardEditions, rewardNames, sessionCharacters, waitingEditions } from './characterEdition.js';
 
 const row = { name: 'Test', sheet: { identity: { name: 'Ada' }, arete: [true] } };
@@ -162,4 +164,19 @@ test('an edition that waits for its database update is named with that update',(
     health:Array(12).fill(0),willBoxes:Array(10).fill(0),sekhemBoxes:Array(10).fill(0)}};
   assert.deepEqual(waitingEditions([row],['mage-ascension-2e']),[{id:'mummy-the-resurrection',name:'Mummy',update:'023'}]);
   assert.deepEqual(waitingEditions([row],['mage-ascension-2e','mummy-the-resurrection']),[]);
+});
+
+test('a sheet of any other game shows under its own name and refuses damage',()=>{
+  const row=()=>({edition_id:'world-of-darkness',schema_version:1,source_char_id:'one',sheet:sheetOf({game:'Wraith: The Oblivion',edition:'2nd Edition',name:'Ada',
+    sections:[{title:'Advantages',kind:'pool',rows:[{name:'Willpower',value:6,used:1}]},{title:'Health',kind:'health',rows:[{name:'Hurt',used:2}]}]})});
+  const view=describeCharacter(row());
+  assert.deepEqual([view.supported,view.name,chartName(row())],[true,'Ada','Group chart']);
+  assert.deepEqual(characterSummary(row()),{group:'Wraith: The Oblivion',rating:'WILLPOWER\u00a06'});
+  for (const edit of [s=>{s.sections[0].rows[0].value=11;},s=>{s.sections[1].rows=null;},s=>{s.game=null;},s=>{s.page4={};}]) {
+    const broken=row();
+    edit(broken.sheet);
+    assert.equal(describeCharacter(broken).supported,false,String(edit));
+  }
+  assert.equal(canReward(row(),['mage-ascension-2e']),false);
+  assert.ok(!bookEditions.some(({id})=>id==='world-of-darkness'));
 });
