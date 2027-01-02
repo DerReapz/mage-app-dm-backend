@@ -1,0 +1,72 @@
+.ch { font:16px/1.35 'EB Garamond',Georgia,serif; color:var(--ink); overflow-wrap:anywhere; }
+.ch *, .ch-sheet { box-sizing:border-box; }
+.ch button { min-height:44px; padding:6px 12px; border:1px solid var(--line); border-radius:4px; background:transparent; color:var(--accent);
+  font:inherit; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+.ch :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.ch .ch-hurt { color:var(--bad); }
+.ch-note { margin:8px 16px; color:var(--dim); }
+
+/* Every player's first page. */
+.ch-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; max-width:1500px; margin:0 auto; padding:14px 16px; }
+@media (min-width:600px) { .ch-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media (min-width:1100px) { .ch-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+.ch .ch-tile { display:flex; flex-direction:column; min-width:0; padding:0; overflow:hidden; border-radius:3px; background:var(--card); color:var(--ink); text-align:left; }
+.ch .ch-tile:active { border-color:var(--accent); }
+@media (hover:hover) { .ch .ch-tile:hover { border-color:var(--accent); } }
+.ch-head { display:block; flex:1; width:100%; padding:9px 11px 8px; }
+.ch-head strong { display:block; font:500 15px/1.25 Cinzel,serif; color:var(--accent); }
+.ch-head small { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 8px; margin-top:3px; font-size:14px; color:var(--dim); }
+.ch-head .ch-pools { justify-content:flex-start; gap:0 10px; }
+.ch-pools b { font-weight:500; color:var(--ink); }
+.ch-head:has(+ .ch-words) { flex:none; }
+.ch-words { display:block; flex:1; width:100%; padding:10px 11px 16px; border-top:1px solid var(--line); font-size:15px; color:var(--dim); }
+
+.ch-paper { position:relative; display:block; width:100%; aspect-ratio:612/792; background:#fff center/100% 100% no-repeat; }
+.ch-paper canvas { display:block; width:100%; height:100%; }
+.ch-paper img { position:absolute; object-fit:contain; }
+
+/* One player's whole sheet. */
+.ch-sheet { position:fixed; z-index:40; inset:0; display:flex; flex-direction:column; padding-top:env(safe-area-inset-top); background:var(--page); overscroll-behavior:none; }
+.ch-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; padding:6px 8px 6px 14px; }
+.ch-who { flex:1 1 0; min-width:0; }
+.ch-who :is(strong,small) { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ch-who strong { font:500 17px/1.25 Cinzel,serif; color:var(--accent); }
+.ch-who small { font-size:14px; color:var(--dim); }
+.ch-pages { display:flex; gap:6px; order:1; flex:1 0 100%; padding-right:6px; }
+.ch .ch-pages button { flex:1 0 auto; min-width:44px; padding:3px 8px; font-family:Cinzel,serif; white-space:nowrap; }
+.ch .ch-chart { flex:none; border-color:#c8a84b55; border-radius:3px; font:11px Cinzel,serif; }
+.ch .ch-x { flex:none; display:grid; place-items:center; width:44px; padding:0; }
+.ch-names { flex:none; display:flex; gap:6px; padding:0 14px 8px; scroll-padding:0 14px; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; border-bottom:1px solid var(--line); }
+.ch-names::-webkit-scrollbar, .ch-deck::-webkit-scrollbar { display:none; }
+.ch .ch-names button { flex:1 0 auto; max-width:190px; overflow:hidden; padding:3px 10px; line-height:1.2; text-align:left; text-overflow:ellipsis; white-space:nowrap; color:var(--ink); }
+.ch-names small { display:block; font-size:13px; color:var(--dim); }
+.ch :is(.ch-pages,.ch-names) button[aria-pressed=true] { border-color:var(--accent); background:#c8a84b26; color:var(--accent); }
+@media (min-width:700px) { .ch-pages { order:0; flex:none; padding:0; } }
+
+.ch-deck { flex:1; min-height:0; display:flex; overflow:auto hidden; overscroll-behavior:contain; scroll-snap-type:x mandatory; scrollbar-width:none; user-select:none; -webkit-user-select:none; container-type:size; }
+.ch-leaf { flex:0 0 100%; min-width:0; height:100%; display:flex; overflow:hidden auto; scroll-snap-align:start; scroll-snap-stop:always; }
+.ch-view { margin:auto; touch-action:pan-x pan-y; }
+.ch-view .ch-paper { width:min(100cqw,calc(100cqh*var(--ratio,.77))); }
+/* Leaves the dice beside the page. */
+@media (max-width:699px) { .ch-leaf { padding-bottom:70px; } }
+/* A phone on its side has no room for a whole page, so it shows the width. */
+@container (max-height:420px) { .ch-view .ch-paper { width:min(100cqw,720px); } }
+.ch-view.ch-near { flex:none; width:100cqw; height:100cqh; overflow:auto; }
+.ch-leaf:has(.ch-near) { padding-bottom:0; }
+.ch-near .ch-paper { width:max(115cqw,min(230cqw,1100px)); }
+.ch-more { width:min(100% - 24px,640px); height:max-content; margin:16px auto; padding:14px 16px; border:1px solid var(--line); border-radius:4px; background:var(--card); user-select:text; -webkit-user-select:text; }
+.ch-more h3 { margin:0 0 10px; font:500 15px Cinzel,serif; color:var(--accent); }
+.ch-more dl { margin:0; } .ch-more dl > div { margin-bottom:8px; }
+.ch-more dt { font-size:14px; color:var(--dim); } .ch-more dd { margin:0; white-space:pre-wrap; }
+.ch-text { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding-bottom:70px; }
+/* One bar on a phone on its side. The names show who is open. */
+@media (max-height:480px) {
+  .ch-sheet { display:grid; grid-template:auto minmax(0,1fr)/minmax(0,1fr) auto; }
+  .ch-sheet :is(.ch-deck,.ch-text) { grid-column:1/-1; }
+  .ch-who { display:none; }
+  .ch-bar { grid-area:1/2; flex-wrap:nowrap; padding:4px 8px; }
+  .ch-pages { order:0; flex:none; padding:0; }
+  .ch-names { grid-area:1/1; align-items:center; padding:4px 8px; border:0; }
+}
+/* The dice stay within reach. */
+body:has(.ch-sheet) .dice-open { z-index:41; }

@@ -9,6 +9,10 @@ export const THEMES = {
   },
 };
 
+// The same colours for a stylesheet.
+export const colourVars = (G) => ({ '--accent': G.gold, '--ink': G.text, '--base': G.surface, '--card': G.card, '--line': G.border,
+  '--dim': G.textDim, '--page': G.bg, '--bad': '#e0706a' });
+
 const Ctx = createContext({ G: THEMES.dark, setTheme: () => {} });
 
 export const useTheme    = () => useContext(Ctx).G;

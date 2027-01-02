@@ -1,15 +1,18 @@
-import { characterSummary, chartName, describeCharacter, sessionCharacters } from '../lib/characterEdition.js';
-import { useEffect, useRef, useState } from 'react';
+import { sessionCharacters } from '../lib/characterEdition.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { supabase } from '../lib/supabase.js';
-import { Card, Header, Toast } from '../components/SharedUI.jsx';
+import { Header, Toast } from '../components/SharedUI.jsx';
 import InviteCode from '../components/InviteCode.jsx';
 import RewardsPanel from '../components/RewardsPanel.jsx';
 import { useTabs } from '../lib/backButton.js';
 import StoryLogPanel from '../components/StoryLogPanel.jsx';
 import DiceLogPanel from '../dice/DiceLogPanel.jsx';
+import Characters from '../characters/Characters.jsx';
+import { byName, keepSame } from '../characters/characters.js';
 import CommandCentre from '../command/CommandCentre.jsx';
 import { useNotebook } from '../command/useNotebook.js';
+import { useTracks } from '../command/useTracks.js';
 import { useEnemies } from '../enemies/useEnemies.js';
 import BattlemapPanel from '../components/BattlemapPanel.jsx';
 
@@ -66,7 +69,9 @@ function TabBar({ bar, active, previous, onChange }) {
 const LAST_TAB_PREFIX = 'mage_dm_session_tab_';
 export const startAtCommand = (sessionId) => localStorage.removeItem(LAST_TAB_PREFIX + sessionId);
 
-export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpenChart }) {
+const NOBODY = [];
+
+export default function SessionDetailScreen({ session, onBack, onOpenChart }) {
   const G = useTheme();
   const [rows,    setRows]    = useState([]);
   const [loading, setLoading] = useState(true);
@@ -77,6 +82,9 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
   const bar = useRef(null);
   const notebook = useNotebook(session);
   const enemies = useEnemies(session);
+  const players = useMemo(() => byName(rows), [rows]);
+  // One set of editors for both tabs, so that they show the same numbers.
+  const editor = useTracks(tab === 'command' || tab === 'chars' ? players : NOBODY, session.id);
 
   const toast2 = (m, ms = 3000) => { setToast(m); setTimeout(() => setToast(''), ms); };
 
@@ -89,8 +97,9 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
     setLoading(true);
     // RLS lets the DM see all characters in their sessions.
     const { data, error } = await sessionCharacters(supabase, session.id);
+    // Without a connection the DM keeps what was there.
     if (error) toast2(error.message);
-    setRows(data || []);
+    else setRows((before) => keepSame(before, data || []));
     setLoading(false);
   };
 
@@ -110,7 +119,8 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
         { event: 'DELETE', schema: 'public', table: 'characters' },
         ({ old }) => setRows((prev) => prev.filter((r) => r.id !== old?.id)),
       )
-      .subscribe();
+      // Catch a change made before the channel joined, or while it was away.
+      .subscribe((status) => { if (status === 'SUBSCRIBED') load(); });
     return () => { supabase.removeChannel(ch); };
   }, [session.id]);
 
@@ -126,52 +136,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
 
       {/* Tab body. Chronicle stays mounted (display:none) so realtime subscription
           and debounced saves survive a tab switch. */}
-      <div style={{ padding: '14px 16px 0', display: tab === 'chars' ? 'block' : 'none' }}>
-        {loading && <div style={{ color: G.muted, fontStyle: 'italic', textAlign: 'center', marginTop: 24 }}>Loading…</div>}
-        {!loading && rows.length === 0 && (
-          <div style={{ color: G.goldDim, fontStyle: 'italic', textAlign: 'center', marginTop: 24 }}>
-            No characters yet. Tap the copy symbol beside the invite code above, then send the code to your players so they can join from Mage Player.
-          </div>
-        )}
-
-        {rows.map((r) => {
-          const { name, supported, label } = describeCharacter(r);
-          const s = supported ? r.sheet : {};
-          const { group, rating } = supported ? characterSummary(r) : {};
-          const dmg   = (s.health || []).filter((v) => v > 0).length;
-          const max   = (s.health || []).length || 15;
-          const ts    = r.updated_at ? new Date(r.updated_at).toLocaleString() : '';
-          return (
-            <Card key={r.id} style={{ cursor: 'pointer' }}>
-              <div onClick={() => onOpenChar(r)}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'baseline' }}>
-                  <div style={{ fontFamily: 'Cinzel,serif', fontSize: 15, color: G.gold }}>{name}</div>
-                  <div style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: G.muted }}>
-                    {r.profiles?.handle || ''}
-                  </div>
-                </div>
-                <div style={{ color: G.textDim, overflowWrap: 'anywhere' }}>{label}</div>
-                {supported ? <>
-                <div style={{ fontSize: 13, color: G.textDim, marginTop: 3 }}>{group}</div>
-                <div style={{ display: 'flex', gap: 14, marginTop: 6, flexWrap: 'wrap' }}>
-                  <span style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: G.goldDim }}>
-                    {rating}
-                  </span>
-                  <span style={{ fontFamily: 'Cinzel,serif', fontSize: 9, letterSpacing: '.15em', color: dmg > 0 ? G.red : G.goldDim }}>
-                    HEALTH&nbsp;{max - dmg}/{max}
-                  </span>
-                  <span style={{ fontFamily: 'Cinzel,serif', fontSize: 9, color: `${G.gold}44` }}>{ts}</span>
-                </div>
-                </> : <p style={{ color: G.muted }}>Read-only data · {ts}</p>}
-              </div>
-              {supported && <button onClick={() => onOpenChart(r)} style={{
-                marginTop: 10, minHeight: 38, padding: '6px 12px', cursor: 'pointer', borderRadius: 3,
-                border: `1px solid ${G.gold}55`, background: 'transparent', color: G.goldDim, fontFamily: 'Cinzel,serif', fontSize: 11,
-              }}>{chartName(r)}</button>}
-            </Card>
-          );
-        })}
-      </div>
+      {tab === 'chars' && <Characters key={session.id} session={session} players={players} editor={editor} loading={loading} onOpenChart={onOpenChart} />}
 
       <div style={{ padding: '14px 16px 0', display: tab === 'chronicle' ? 'block' : 'none' }}>
         <StoryLogPanel sessionId={session.id} sessionName={session.name} rows={rows} onOpenChart={onOpenChart} />
@@ -181,7 +146,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChar, onOpe
         <BattlemapPanel sessionId={session.id} />
       </div>
 
-      {tab === 'command' && <CommandCentre key={session.id} session={session} rows={rows} loading={loading} refresh={load} bar={bar} notebook={notebook} enemies={enemies} />}
+      {tab === 'command' && <CommandCentre key={session.id} session={session} rows={rows} players={players} editor={editor} loading={loading} refresh={load} bar={bar} notebook={notebook} enemies={enemies} />}
       {tab === 'dice' && <div style={{ padding: '14px 16px 0' }}><DiceLogPanel sessionId={session.id} dmId={session.dm_id}
         empty="No rolls yet. Your rolls show here, and those of players on the sheet they share with this chronicle." /></div>}
       {tab === 'rewards' && <RewardsPanel key={session.id} session={session} rows={rows} loading={loading} refresh={load}/>}
