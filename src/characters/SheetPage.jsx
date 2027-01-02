@@ -1,4 +1,5 @@
 import { lazy, useLayoutEffect, useRef } from 'react';
+import { asText } from './characters.js';
 
 // One printed page of a character, only to look at. The pages and what is written on them are
 // those of Mage Player. Loaded when the first one is shown, because their pictures are large.
@@ -24,7 +25,7 @@ function Page({ book, sheet, page, detail = 2, onLeft, onFail }) {
   useLayoutEffect(() => {
     const left = [];
     try { book.paint(ink.current, sheet, page, left); } catch (error) { console.error(error); onFail?.(); return; }
-    onLeft?.(page, left);
+    onLeft?.(page, asText(left));
   }, [book, sheet, page, detail, onLeft]);
   const { sketch } = sheet.page4 || {}, [x, y, w, h] = book.sketch;
   return <span className="ch-paper" style={{ aspectRatio: `${width}/${height}`, '--ratio': width / height, backgroundImage: picture && `url(${picture})` }}>

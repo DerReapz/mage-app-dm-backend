@@ -3,7 +3,7 @@ import { applyChange, diffValues, limitOf, readTracks, tracksOf } from '../track
 
 // By name, because the roster itself moves whoever changed last to the front.
 export const byName = (rows) => rows.slice().sort((a, b) =>
-  describeCharacter(a).name.localeCompare(describeCharacter(b).name) || (a.id < b.id ? -1 : 1));
+  String(describeCharacter(a).name).localeCompare(String(describeCharacter(b).name)) || (a.id < b.id ? -1 : 1));
 
 // Every change reads all characters again. Those that are the same stay the same
 // object, so that only the sheet of whoever saved is drawn again.
@@ -18,6 +18,9 @@ export function keepSame(before, after) {
 // The sheet with the DM's changes that wait for the player's app.
 export const withValues = (row, values) => (values
   ? applyChange(row.edition_id, row.sheet, diffValues(readTracks(row.edition_id, row.sheet), values)) : row.sheet);
+
+// What a page has left over, as [field, text]. A damaged sheet can have something else than text there.
+export const asText = (left) => left.map(([field, value]) => [field, typeof value === 'string' ? value : JSON.stringify(value) ?? '']);
 
 const short = { willpower: 'Will', quintessence: 'Quint', temporaryBanality: 'Banality' };
 

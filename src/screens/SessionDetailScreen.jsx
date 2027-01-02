@@ -75,6 +75,8 @@ export default function SessionDetailScreen({ session, onBack, onOpenChart }) {
   const G = useTheme();
   const [rows,    setRows]    = useState([]);
   const [loading, setLoading] = useState(true);
+  const [known,   setKnown]   = useState(false); // the characters were read at least once
+  const newest = useRef(0);
   const [toast,   setToast]   = useState('');
   const [tab, setTab, previousTab] = useTabs(
     () => localStorage.getItem(LAST_TAB_PREFIX + session.id) || 'command',
@@ -94,12 +96,15 @@ export default function SessionDetailScreen({ session, onBack, onOpenChart }) {
   };
 
   const load = async () => {
+    const mine = ++newest.current;
     setLoading(true);
     // RLS lets the DM see all characters in their sessions.
     const { data, error } = await sessionCharacters(supabase, session.id);
+    // A later read is on its way, and this answer may be older than what is shown.
+    if (mine !== newest.current) return;
     // Without a connection the DM keeps what was there.
     if (error) toast2(error.message);
-    else setRows((before) => keepSame(before, data || []));
+    else { setRows((before) => keepSame(before, data || [])); setKnown(true); }
     setLoading(false);
   };
 
@@ -117,7 +122,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChart }) {
       // never matches them. Without this a player who leaves stays listed.
       .on('postgres_changes',
         { event: 'DELETE', schema: 'public', table: 'characters' },
-        ({ old }) => setRows((prev) => prev.filter((r) => r.id !== old?.id)),
+        ({ old }) => { setRows((prev) => prev.filter((r) => r.id !== old?.id)); load(); },
       )
       // Catch a change made before the channel joined, or while it was away.
       .subscribe((status) => { if (status === 'SUBSCRIBED') load(); });
@@ -136,7 +141,7 @@ export default function SessionDetailScreen({ session, onBack, onOpenChart }) {
 
       {/* Tab body. Chronicle stays mounted (display:none) so realtime subscription
           and debounced saves survive a tab switch. */}
-      {tab === 'chars' && <Characters key={session.id} session={session} players={players} editor={editor} loading={loading} onOpenChart={onOpenChart} />}
+      {tab === 'chars' && <Characters key={session.id} session={session} players={players} editor={editor} loading={loading} known={known} bar={bar} onOpenChart={onOpenChart} />}
 
       <div style={{ padding: '14px 16px 0', display: tab === 'chronicle' ? 'block' : 'none' }}>
         <StoryLogPanel sessionId={session.id} sessionName={session.name} rows={rows} onOpenChart={onOpenChart} />

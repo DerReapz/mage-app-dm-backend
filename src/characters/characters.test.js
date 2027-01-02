@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { byName, keepSame, pools, withValues } from './characters.js';
+import { asText, byName, keepSame, pools, withValues } from './characters.js';
 import { blank as mage } from '../editions/mage-ascension-2e/schema.js';
 import { blank as werewolf } from '../editions/werewolf-the-apocalypse-2e/schema.js';
 import { readTracks } from '../tracks/tracks.js';
@@ -60,4 +60,14 @@ test('a pool that is missing on a damaged sheet is left out', () => {
   delete one.sheet.quintessence;
   delete one.sheet.willpower;
   assert.deepEqual(pools(one), [['Paradox', '0']]);
+});
+
+test('a name that is not text does not stop the list', () => {
+  const old = { id: '1', sheet: { identity: { name: 47 } } };
+  assert.deepEqual(byName([row('2', 'Adelita'), old, row('3', 'Jonah')]).map((r) => r.id), ['1', '2', '3']);
+});
+
+test('whatever did not fit on a page can be shown', () => {
+  assert.deepEqual(asText([['Gear', 'Rope'], ['Gear', { name: 'Rope' }], ['Gear', 7], ['Gear', undefined]]),
+    [['Gear', 'Rope'], ['Gear', '{"name":"Rope"}'], ['Gear', '7'], ['Gear', '']]);
 });

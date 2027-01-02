@@ -10,6 +10,8 @@ export function useShown(row, editor) {
   const values = supported ? editor?.chart() : undefined, now = JSON.stringify(values);
   const sheet = useMemo(() => withValues(row, values), [row, now]);
   const state = standing(row, editor);
-  return { sheet, values, state: state || 'View only', hurt: !!state && state !== 'Unhurt',
+  // The DM's own changes could not be read or saved.
+  const late = !!editor?.state().error;
+  return { sheet, values, late, state: state || 'View only', hurt: !!state && state !== 'Unhurt',
     Page: supported && Object.hasOwn(printed, row.edition_id) ? printed[row.edition_id] : null };
 }

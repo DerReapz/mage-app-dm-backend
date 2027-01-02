@@ -8,7 +8,6 @@ import CharacterSheetView from '../screens/CharacterSheetView.jsx';
 import { useShown } from './useShown.js';
 
 const ROMAN = ['I', 'II', 'III', 'IV'];
-const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // A page that fills its place. `near` is the spot to look at closely, from 0 to 1 on the page.
 function Leaf({ near, children, ...props }) {
@@ -48,7 +47,7 @@ function Pages({ deck, Page, sheet, page, setPage, more, onLeft, onFail }) {
     setNear({ page: i, x: (x - box.left) / box.width, y: (y - box.top) / box.height });
   }
   return <div ref={deck} className="ch-deck" onScroll={scrolled}>
-    <Suspense fallback={<p role="status" className="ch-note">Opening the sheet…</p>}>
+    <Suspense fallback={ROMAN.map((name) => <div key={name} className="ch-leaf"><p className="ch-note">Opening the sheet…</p></div>)}>
       {ROMAN.map((name, i) => <Leaf key={name} near={near?.page === i ? near : null} onClick={(e) => tapped(e, i)}>
         <Page sheet={sheet} page={i} onLeft={onLeft} onFail={onFail} /></Leaf>)}
     </Suspense>
@@ -64,7 +63,7 @@ export default function SheetViewer({ players, editor, row, first, choose, close
   const [page, setPage] = useState(first);
   const [left, setLeft] = useState({}); // page => the text that did not fit
   const [failed, setFailed] = useState(null);
-  const { sheet, state, hurt, Page } = useShown(row, editor(row.id));
+  const { sheet, late, state, hurt, Page } = useShown(row, editor(row.id));
   const { name, supported, label } = describeCharacter(row);
   const { group, rating } = supported ? characterSummary(row) : {};
   const pages = Page && failed !== sheet;
@@ -74,22 +73,23 @@ export default function SheetViewer({ players, editor, row, first, choose, close
 
   useEffect(() => { shut.current.focus({ preventScroll: true }); }, []);
   useEffect(() => { names.current.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [row.id]);
-  const turn = (to) => deck.current?.scrollTo({ left: to * deck.current.clientWidth, behavior: calm() ? 'instant' : 'smooth' });
+  const at = () => Math.round(deck.current.scrollLeft / deck.current.clientWidth);
+  const turn = (to) => deck.current?.scrollTo({ left: to * deck.current.clientWidth, behavior: 'instant' });
   useEffect(() => {
     const key = (e) => {
       if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
       if (e.key === 'Escape') close();
-      else if (e.key === 'ArrowRight') turn(page + 1);
-      else if (e.key === 'ArrowLeft') turn(page - 1);
+      else if (e.key === 'ArrowRight') deck.current && turn(at() + 1);
+      else if (e.key === 'ArrowLeft') deck.current && turn(at() - 1);
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   });
 
-  return createPortal(<section className="ch ch-sheet" role="dialog" aria-modal="true" aria-label={`${name}, character sheet`} style={{ ...colourVars(G), top }}>
+  return createPortal(<section className="ch ch-sheet" role="dialog" aria-label={`${name}, character sheet`} style={{ ...colourVars(G), top }}>
     <header className="ch-bar">
       <div className="ch-who"><strong>{name}</strong>
-        <small><span className={hurt ? 'ch-hurt' : ''}>{state}</span>{[row.profiles?.handle, ...(supported ? [group, rating] : [label])].filter(Boolean).map((t) => ' · ' + t)}</small></div>
+        <small><span className={hurt ? 'ch-hurt' : ''}>{state}</span>{[late && 'may be out of date', row.profiles?.handle, ...(supported ? [group, rating] : [label])].filter(Boolean).map((t) => ' · ' + t)}</small></div>
       {pages && <nav className="ch-pages" aria-label="Pages">{[...ROMAN, ...(more.length ? ['More'] : [])].map((text, i) =>
         <button key={text} type="button" aria-pressed={page === i} aria-label={i < 4 ? `Sheet ${text}` : 'What did not fit'} onClick={() => turn(i)}>{text}</button>)}</nav>}
       {supported && <button type="button" className="ch-chart" onClick={() => onOpenChart(Math.min(page, 3))}>{chartName(row)}</button>}
